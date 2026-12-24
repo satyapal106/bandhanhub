@@ -3,6 +3,27 @@ name: BandhanHub Deployment
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Select deployment mode'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - deploy
+
+      confirmation:
+        description: 'Type DEPLOY to confirm production deployment'
+        required: false
+        default: ''
+        type: string
+
+      run_migrations:
+        description: 'Run reviewed database migrations'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -12,22 +33,111 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dry-run:
-    name: Safe Deployment Dry Run
+
+  # ==========================================
+  # JOB 1: CODE VALIDATION
+  # ==========================================
+
+  validation:
+    name: Laravel Code Validation
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, dom, curl, mysql, pdo_mysql, pdo_sqlite, sqlite3, gd, zip, intl, bcmath, fileinfo, openssl
+          tools: composer:v2
+          coverage: none
+
+      - name: Verify PHP and Composer
+        run: |
+          php -v
+          composer --version
+
+      - name: Validate Composer configuration
+        run: composer validate --no-check-publish
+
+      - name: Install CI dependencies
+        run: |
+          composer install \
+            --prefer-dist \
+            --no-interaction \
+            --no-progress
+
+      - name: Verify PHP compatibility
+        run: composer check-platform-reqs --no-dev
+
+      - name: Validate PHP syntax
+        run: |
+          find app bootstrap config database routes \
+            -type f \
+            -name '*.php' \
+            -print0 | xargs -0 -r -n1 php -l
+
+      - name: Validation completed
+        run: echo "Laravel code validation completed."
+
+
+  # ==========================================
+  # JOB 2: PRODUCTION DEPLOYMENT
+  # ==========================================
+
+  deployment:
+    name: BandhanHub Production Deployment
+    needs: validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_PORT: ${{ secrets.SSH_PORT }}
       SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
       DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      DEPLOY_MODE: ${{ inputs.mode }}
+      DEPLOY_CONFIRMATION: ${{ inputs.confirmation }}
 
     steps:
+
+      # ------------------------------------------
+      # Checkout repository
+      # ------------------------------------------
+
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      # ------------------------------------------
+      # Production deployment authorization
+      # ------------------------------------------
+
+      - name: Verify deployment authorization
+        if: inputs.mode == 'deploy'
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Production deployment is allowed only from main."
+            exit 1
+          fi
+
+          if [ "$DEPLOY_CONFIRMATION" != "DEPLOY" ]; then
+            echo "Production deployment confirmation is required."
+            exit 1
+          fi
+
+          echo "Production deployment authorized."
+
+      # ------------------------------------------
+      # Configure secure SSH
+      # ------------------------------------------
 
       - name: Configure SSH
         env:
@@ -37,26 +147,96 @@ jobs:
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/deploy_key
-          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_PRIVATE_KEY" \
+            | tr -d '\r' > ~/.ssh/deploy_key
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" \
+            | tr -d '\r' > ~/.ssh/known_hosts
 
           chmod 600 ~/.ssh/deploy_key
           chmod 600 ~/.ssh/known_hosts
 
+          cat > ~/.ssh/config <<EOF
+          Host bandhanhub-production
+              HostName $SSH_HOST
+              User $SSH_USERNAME
+              Port $SSH_PORT
+              IdentityFile ~/.ssh/deploy_key
+              UserKnownHostsFile ~/.ssh/known_hosts
+              IdentitiesOnly yes
+              BatchMode yes
+              StrictHostKeyChecking yes
+              ConnectTimeout 15
+          EOF
+
+          chmod 600 ~/.ssh/config
+
+      # ------------------------------------------
+      # Verify production server
+      # ------------------------------------------
+
       - name: Verify SSH connection
         run: |
-          ssh \
-            -i ~/.ssh/deploy_key \
-            -o IdentitiesOnly=yes \
-            -o BatchMode=yes \
-            -o StrictHostKeyChecking=yes \
-            -p "$SSH_PORT" \
-            "$SSH_USERNAME@$SSH_HOST" \
-            "cd '$DEPLOY_PATH' && test -f artisan && test -f .env && pwd && php -v && php artisan --version"
+          ssh bandhanhub-production "
+            set -e
+            cd '$DEPLOY_PATH'
+            test -f artisan
+            test -f .env
+            test -f composer.json
+            test -f composer.lock
+            test -d storage
+            test -d vendor
 
-      - name: Dry run deployment
+            pwd
+            php -v
+            composer --version
+            php artisan --version
+          "
+
+      - name: Verify existing production dependencies
         run: |
-          rsync -avzn --itemize-changes \
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            composer check-platform-reqs --no-dev
+          "
+
+      # ------------------------------------------
+      # Enable maintenance mode
+      # ------------------------------------------
+
+      - name: Enable maintenance mode
+        if: inputs.mode == 'deploy'
+        run: |
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            php artisan down --retry=60
+          "
+
+      # ------------------------------------------
+      # Safe code synchronization
+      # ------------------------------------------
+
+      - name: Synchronize application files
+        run: |
+          FLAGS=(
+            -avz
+            --itemize-changes
+            --no-owner
+            --no-group
+            --no-perms
+          )
+
+          if [ "$DEPLOY_MODE" = "dry-run" ]; then
+            FLAGS+=(--dry-run)
+            echo "Running deployment preview."
+          elif [ "$DEPLOY_MODE" = "deploy" ]; then
+            echo "Deploying application files."
+          else
+            echo "Invalid deployment mode."
+            exit 1
+          fi
+
+          rsync "${FLAGS[@]}" \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='.env' \
@@ -64,30 +244,175 @@ jobs:
             --exclude='storage/' \
             --exclude='vendor/' \
             --exclude='node_modules/' \
-            --exclude='public/storage/' \
-            --exclude='public/uploads/' \
-            --exclude='public/build/' \
+            --exclude='public/' \
             --exclude='assets/' \
             --exclude='/index.php' \
             --exclude='/.htaccess' \
             --exclude='bootstrap/cache/' \
             --exclude='tests/' \
+            --exclude='scratch/' \
             --exclude='*.zip' \
+            --exclude='*.tar' \
+            --exclude='*.tar.gz' \
             --exclude='*.sql' \
             --exclude='*.log' \
+            --exclude='*.pem' \
+            --exclude='*.key' \
             --exclude='firebase-key.json' \
             --exclude='auth.json' \
             --exclude='.phpunit.result.cache' \
-            -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -p $SSH_PORT" \
-            ./ "$SSH_USERNAME@$SSH_HOST:$DEPLOY_PATH/"
+            --exclude='.idea/' \
+            --exclude='.vscode/' \
+            --exclude='phpunit.xml' \
+            --exclude='README.md' \
+            --include='/app/***' \
+            --include='/bootstrap/***' \
+            --include='/config/***' \
+            --include='/database/***' \
+            --include='/resources/***' \
+            --include='/routes/***' \
+            --include='/artisan' \
+            --include='/composer.json' \
+            --include='/composer.lock' \
+            --exclude='*' \
+            -e ssh \
+            ./ "bandhanhub-production:$DEPLOY_PATH/"
 
-      - name: Dry run completed
+      # ------------------------------------------
+      # Install production dependencies
+      # ------------------------------------------
+
+      - name: Install production dependencies
+        if: inputs.mode == 'deploy'
         run: |
-          echo "SSH connection successful."
-          echo "Deployment dry run completed."
-          echo "No application files were transferred."
+          ssh bandhanhub-production "
+            set -e
+            cd '$DEPLOY_PATH'
+
+            composer install \
+              --no-dev \
+              --prefer-dist \
+              --optimize-autoloader \
+              --no-interaction \
+              --no-progress
+
+            composer check-platform-reqs --no-dev
+          "
+
+      # ------------------------------------------
+      # Clear existing Laravel caches
+      # ------------------------------------------
+
+      - name: Clear Laravel caches
+        if: inputs.mode == 'deploy'
+        run: |
+          ssh bandhanhub-production "
+            set -e
+            cd '$DEPLOY_PATH'
+
+            php artisan config:clear
+            php artisan route:clear
+            php artisan view:clear
+            php artisan event:clear
+          "
+
+      # ------------------------------------------
+      # Optional database migrations
+      # ------------------------------------------
+
+      - name: Run approved database migrations
+        if: inputs.mode == 'deploy' && inputs.run_migrations
+        run: |
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            php artisan migrate --force
+          "
+
+      - name: Check database migration status
+        if: inputs.mode == 'deploy'
+        run: |
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            php artisan migrate:status
+          "
+
+      # ------------------------------------------
+      # Optimize Laravel application
+      # ------------------------------------------
+
+      - name: Optimize Laravel
+        if: inputs.mode == 'deploy'
+        run: |
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            php artisan optimize
+          "
+
+      # ------------------------------------------
+      # Disable maintenance mode
+      # ------------------------------------------
+
+      - name: Disable maintenance mode
+        if: inputs.mode == 'deploy'
+        run: |
+          ssh bandhanhub-production "
+            cd '$DEPLOY_PATH' &&
+            php artisan up
+          "
+
+      # ------------------------------------------
+      # Website health check
+      # ------------------------------------------
+
+      - name: Website health check
+        if: inputs.mode == 'deploy'
+        run: |
+          curl \
+            --fail \
+            --silent \
+            --show-error \
+            --location \
+            --max-time 30 \
+            --retry 3 \
+            --output /dev/null \
+            https://bandhanhub.in/
+
+          echo "Website homepage health check passed."
+
+      # ------------------------------------------
+      # Deployment summary
+      # ------------------------------------------
+
+      - name: Deployment summary
+        run: |
+          if [ "$DEPLOY_MODE" = "dry-run" ]; then
+            echo "Dry run completed successfully."
+            echo "No production files were transferred."
+          else
+            echo "Production deployment completed."
+            echo "Website: https://bandhanhub.in/"
+          fi
+
+      # ------------------------------------------
+      # Deployment failure notification
+      # ------------------------------------------
+
+      - name: Deployment failure notice
+        if: failure() && inputs.mode == 'deploy'
+        run: |
+          echo "::error::Production deployment failed."
+          echo "Check GitHub Actions logs immediately."
+          echo "The application may be partially updated."
+          echo "Maintenance mode may still be enabled."
+          echo "Review and restore the backup if necessary."
+
+      # ------------------------------------------
+      # Cleanup SSH credentials
+      # ------------------------------------------
 
       - name: Cleanup SSH credentials
         if: always()
         run: |
-          rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
+          rm -f ~/.ssh/deploy_key
+          rm -f ~/.ssh/known_hosts
+          rm -f ~/.ssh/config
