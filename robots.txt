@@ -1,0 +1,22 @@
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+
+# Private, auth and admin routes
+Disallow: /admin/
+Disallow: /api/
+Disallow: /login
+Disallow: /register
+Disallow: /password/
+Disallow: /dashboard
+Disallow: /profile/
+Disallow: /chat/
+Disallow: /messages/
+Disallow: /notifications
+Disallow: /settings
+
+# Internal directories
+Disallow: /storage/
+Disallow: /vendor/
+
+Sitemap: https://bandhanhub.in/sitemap.xml

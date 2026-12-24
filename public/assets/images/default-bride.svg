@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="100%" height="100%">
+    <defs>
+        <linearGradient id="bgBride" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#8d1329"/>
+            <stop offset="50%" stop-color="#6a0d1e"/>
+            <stop offset="100%" stop-color="#4a0814"/>
+        </linearGradient>
+        <linearGradient id="goldAccB" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#f3e0a3"/>
+            <stop offset="50%" stop-color="#e5c158"/>
+            <stop offset="100%" stop-color="#c89b3c"/>
+        </linearGradient>
+    </defs>
+    <!-- Background -->
+    <rect width="400" height="500" fill="url(#bgBride)"/>
+    
+    <!-- Subtle Pattern / Circle -->
+    <circle cx="200" cy="180" r="110" fill="#e5c158" opacity="0.1"/>
+    <circle cx="200" cy="180" r="85" fill="none" stroke="url(#goldAccB)" stroke-width="2" opacity="0.5" stroke-dasharray="8 4"/>
+    
+    <!-- Bride Silhouette Head & Hair -->
+    <path d="M135 180 C135 120 165 95 200 95 C235 95 265 120 265 180 C268 215 250 240 200 240 C150 240 132 215 135 180 Z" fill="#221114"/>
+    <path d="M150 160 C150 125 170 108 200 108 C230 108 250 125 250 160 C250 195 230 220 200 220 C170 220 150 195 150 160 Z" fill="#faf0e6"/>
+    
+    <!-- Traditional Bindi & Maang Tikka -->
+    <circle cx="200" cy="148" r="3.5" fill="#8d1329"/>
+    <line x1="200" y1="95" x2="200" y2="135" stroke="url(#goldAccB)" stroke-width="1.5"/>
+    <circle cx="200" cy="136" r="5" fill="url(#goldAccB)"/>
+    
+    <!-- Bridal Attire / Dupatta Shoulders -->
+    <path d="M75 450 C95 320 140 260 200 260 C260 260 305 320 325 450 Z" fill="#a81732" stroke="url(#goldAccB)" stroke-width="2"/>
+    <path d="M165 260 C180 285 220 285 235 260 C220 310 180 310 165 260 Z" fill="url(#goldAccB)" opacity="0.85"/>
+    <path d="M140 280 C170 330 230 330 260 280 L280 450 L120 450 Z" fill="url(#goldAccB)" opacity="0.15"/>
+    
+    <!-- Badge / Label -->
+    <rect x="130" y="420" width="140" height="32" rx="16" fill="url(#goldAccB)" opacity="0.95"/>
+    <text x="200" y="441" font-family="'Playfair Display', serif, sans-serif" font-size="14" font-weight="bold" fill="#580b18" text-anchor="middle" letter-spacing="1">BRIDE PROFILE</text>
+</svg>

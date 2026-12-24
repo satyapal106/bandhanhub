@@ -1,0 +1,34 @@
+# BandhanHub
+
+> BandhanHub is a trusted Indian matrimonial and matchmaking platform operated by Sai Group, built with privacy-first controls, verified profiles, and family-friendly matchmaking across communities.
+
+## Core Information
+
+- Website: https://bandhanhub.in
+- Android App: https://play.google.com/store/apps/details?id=com.bandhanhub
+- Support Email: info@bandhanhub.in
+- Support Phone: +91-9118045094
+- Sitemap: https://bandhanhub.in/sitemap.xml
+- MCP Server Card: https://bandhanhub.in/.well-known/mcp/server-card.json
+
+## Public Pages
+
+- [Home](https://bandhanhub.in/): Overview of BandhanHub matrimonial matchmaking platform and featured profiles.
+- [About Us](https://bandhanhub.in/about): Mission, trust values, and background of BandhanHub by Sai Group.
+- [Membership Plans](https://bandhanhub.in/membership): Free and paid membership tiers (Silver, Gold, Platinum) and benefits.
+- [Success Stories](https://bandhanhub.in/success-stories): Real couples who connected on BandhanHub.
+- [Search Profiles](https://bandhanhub.in/search): Filter matches by age, religion, community, location, and education.
+- [FAQs](https://bandhanhub.in/faq): Frequently asked questions about registration, privacy, and plans.
+- [Help & Support](https://bandhanhub.in/help): Customer assistance and account support resources.
+- [Contact Us](https://bandhanhub.in/contact): Direct phone, email, and inquiry form for BandhanHub support.
+- [Privacy Policy](https://bandhanhub.in/privacy-policy): Member data protection and profile privacy controls.
+- [Terms and Conditions](https://bandhanhub.in/terms): Platform eligibility and terms of service.
+- [Child Safety Standards](https://bandhanhub.in/child-safety-standards): Zero-tolerance CSAE safety policies and reporting.
+
+## Agent & Machine-Readable Endpoints
+
+- `GET /llms.txt`: This AI-readable overview of BandhanHub.
+- `GET /.well-known/mcp/server-card.json`: MCP Server Card metadata and public read-only capabilities.
+- `GET /api/v1/plans`: Public membership plans catalog (JSON).
+- `GET /api/v1/faqs`: Public frequently asked questions (JSON).
+- `GET /api/v1/app/settings`: Public app settings and support contact details (JSON).

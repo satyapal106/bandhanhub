@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="100%" height="100%">
+    <defs>
+        <linearGradient id="bgGroom" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#2f2f2f"/>
+            <stop offset="50%" stop-color="#1f1f1f"/>
+            <stop offset="100%" stop-color="#111111"/>
+        </linearGradient>
+        <linearGradient id="goldAcc" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#e5c158"/>
+            <stop offset="100%" stop-color="#c89b3c"/>
+        </linearGradient>
+    </defs>
+    <!-- Background -->
+    <rect width="400" height="500" fill="url(#bgGroom)"/>
+    
+    <!-- Subtle Pattern / Circle -->
+    <circle cx="200" cy="180" r="110" fill="#c89b3c" opacity="0.08"/>
+    <circle cx="200" cy="180" r="85" fill="none" stroke="url(#goldAcc)" stroke-width="2" opacity="0.4" stroke-dasharray="8 4"/>
+    
+    <!-- Groom Silhouette Head -->
+    <path d="M200 100 C235 100 255 125 255 165 C255 205 235 230 200 230 C165 230 145 205 145 165 C145 125 165 100 200 100 Z" fill="#eaeaea"/>
+    <path d="M148 150 C160 120 180 100 200 100 C220 100 240 120 252 150 C240 135 220 128 200 128 C180 128 160 135 148 150 Z" fill="#222"/>
+    
+    <!-- Groom Suit/Shoulders -->
+    <path d="M80 450 L110 280 C130 255 165 250 200 250 C235 250 270 255 290 280 L320 450 Z" fill="#282828" stroke="url(#goldAcc)" stroke-width="1.5" opacity="0.95"/>
+    
+    <!-- Shirt & Tie/Sherwani Collar -->
+    <path d="M170 260 L200 340 L230 260 Z" fill="#f5f5f5"/>
+    <path d="M194 275 L206 275 L204 360 L196 360 Z" fill="url(#goldAcc)"/>
+    <polygon points="190,260 210,260 200,275" fill="#8d1329"/>
+    
+    <!-- Badge / Label -->
+    <rect x="130" y="420" width="140" height="32" rx="16" fill="url(#goldAcc)" opacity="0.9"/>
+    <text x="200" y="441" font-family="'Playfair Display', serif, sans-serif" font-size="14" font-weight="bold" fill="#111" text-anchor="middle" letter-spacing="1">GROOM PROFILE</text>
+</svg>
