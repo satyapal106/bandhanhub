@@ -166,7 +166,8 @@ jobs:
               IdentitiesOnly yes
               BatchMode yes
               StrictHostKeyChecking yes
-              ConnectTimeout 15
+              ConnectTimeout 60
+              ConnectionAttempts 3
           EOF
 
           chmod 600 ~/.ssh/config
