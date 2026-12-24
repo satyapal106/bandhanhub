@@ -279,6 +279,46 @@ jobs:
             ./ "bandhanhub-production:$DEPLOY_PATH/"
 
       # ------------------------------------------
+      # Synchronize frontend assets
+      # ------------------------------------------
+
+      - name: Synchronize frontend assets
+        run: |
+          FLAGS=(
+            -avz
+            --itemize-changes
+            --no-owner
+            --no-group
+            --no-perms
+            --no-links
+          )
+
+          if [ "$DEPLOY_MODE" = "dry-run" ]; then
+            FLAGS+=(--dry-run)
+          elif [ "$DEPLOY_MODE" != "deploy" ]; then
+            exit 1
+          fi
+
+          test -d ./public/assets/
+
+          rsync "${FLAGS[@]}" \
+            --exclude='/images/settings/' \
+            --include='*/' \
+            --include='*.css' \
+            --include='*.js' \
+            --include='*.png' \
+            --include='*.jpg' \
+            --include='*.jpeg' \
+            --include='*.webp' \
+            --include='*.svg' \
+            --include='*.gif' \
+            --include='*.ico' \
+            --exclude='*' \
+            -e ssh \
+            ./public/assets/ \
+            "bandhanhub-production:$DEPLOY_PATH/assets/"
+
+      # ------------------------------------------
       # Install production dependencies
       # ------------------------------------------
 
