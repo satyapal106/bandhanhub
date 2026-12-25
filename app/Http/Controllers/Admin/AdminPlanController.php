@@ -73,7 +73,7 @@ class AdminPlanController extends Controller implements HasMiddleware
             ->causedBy(auth()->user())
             ->log('Updated membership plan: ' . $plan->name);
 
-        \App\Services\PlanNotificationService::dispatchForPriceDrop($plan->fresh(), $oldPrices);
+        \App\Services\PlanNotificationService::dispatchForPriceChange($plan->fresh(), $oldPrices);
 
         return redirect()->route('admin.plans.index')->with('success', 'Plan updated successfully.');
     }

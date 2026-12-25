@@ -89,6 +89,7 @@ class ProfileViewDTO
                 'religion'        => $p->religion,
                 'mother_tongue'   => $p->mother_tongue,
                 'marital_status'  => $p->marital_status,
+                'have_children'   => $p->have_children !== null ? (bool) $p->have_children : null,
                 'height'          => $p->height,
                 'weight'          => $p->weight,
                 'body_type'       => $p->body_type,

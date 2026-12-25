@@ -187,4 +187,47 @@ class PlanNotificationTest extends TestCase
         Mail::assertNothingSent();
         Mail::assertNothingQueued();
     }
+
+    public function test_price_change_notifies_non_subscribed_users_with_offer_message(): void
+    {
+        Mail::fake();
+        Cache::put('fcm_v1_bearer_token', 'mock_fcm_token', 300);
+        Http::fake([
+            'https://fcm.googleapis.com/*' => Http::response(['name' => 'projects/test/messages/3'], 200),
+        ]);
+
+        $users = $this->createTestUsers();
+
+        $plan = Plan::create([
+            'name'          => 'Silver Offer',
+            'slug'          => 'silver-offer-test',
+            'monthly_price' => 499,
+            'trial_days'    => 0,
+            'sort_order'    => 1,
+            'is_active'     => true,
+            'is_visible'    => true,
+        ]);
+
+        $oldPrices = $plan->only(PlanNotificationService::PRICE_FIELDS);
+        $plan->update(['monthly_price' => 299]);
+        $change = PlanNotificationService::findPrimaryPriceChange($plan->fresh(), $oldPrices);
+
+        $this->assertNotNull($change);
+        $this->assertSame('monthly_price', $change['field']);
+        $this->assertSame(299.0, $change['new']);
+
+        $count = app(PlanNotificationService::class)->notifyPriceChange($plan->id, $change['old'], $change['new'], $change['field']);
+
+        $this->assertSame(2, $count);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $users['freeUser']->id,
+            'type'    => 'subscription',
+            'message' => 'Bandhan Hub Silver Offer subscription is now available at ₹299 for 1 month — check out the offer!',
+        ]);
+        $this->assertDatabaseHas('user_notifications', [
+            'user_id' => $users['expiredUser']->id,
+            'type'    => 'subscription',
+        ]);
+        $this->assertDatabaseMissing('user_notifications', ['user_id' => $users['paidUser']->id]);
+    }
 }

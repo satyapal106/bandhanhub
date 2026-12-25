@@ -22,6 +22,7 @@ class Photo extends Model
         if (str_starts_with($this->path, 'assets/')) {
             return asset($this->path);
         }
-        return route('photos.stream', $this->id);
+        $pv = substr(md5((string) ($this->path . '|' . ($this->updated_at?->timestamp ?? '0'))), 0, 10);
+        return route('photos.stream', $this->id) . '?pv=' . $pv;
     }
 }

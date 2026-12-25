@@ -438,7 +438,7 @@ class AdminUserController extends Controller
                 }
             }
 
-            // Handle Profile Photo Replacement
+            // Handle Profile Photo Replacement (sync both users.profile_photo and photos.is_primary)
             if ($request->hasFile('profile_photo')) {
                 if ($user->profile_photo) {
                     if (Storage::disk('local')->exists($user->profile_photo)) {
@@ -450,6 +450,15 @@ class AdminUserController extends Controller
                 }
                 $relativePath = $mediaService->sanitizeAndStorePhoto($request->file('profile_photo'), $user->id);
                 if ($relativePath) {
+                    $user->photos()->update(['is_primary' => false]);
+                    \App\Models\Photo::create([
+                        'user_id'       => $user->id,
+                        'path'          => $relativePath,
+                        'original_name' => preg_replace('/[^a-zA-Z0-9._-]/', '', $request->file('profile_photo')->getClientOriginalName() ?: 'admin_avatar.jpg'),
+                        'is_primary'    => true,
+                        'is_approved'   => true,
+                        'sort_order'    => 0,
+                    ]);
                     $user->profile_photo = $relativePath;
                     $user->save();
                 }
@@ -473,8 +482,14 @@ class AdminUserController extends Controller
                 }
             }
             
+            $user->profile?->updateCompletion();
+            $user->touch();
+            \Illuminate\Support\Facades\Cache::forget("user_profile_{$user->id}");
+            \Illuminate\Support\Facades\Cache::forget("user_photos_{$user->id}");
+            \Illuminate\Support\Facades\Cache::forget("user_matches_{$user->id}");
+
             activity()->performedOn($user)->causedBy(auth()->user())->log("Updated user profile");
-            
+
             DB::commit();
             return redirect()->route('admin.users.show', $user->id)->with('success', 'User updated successfully.');
         } catch (\Exception $e) {

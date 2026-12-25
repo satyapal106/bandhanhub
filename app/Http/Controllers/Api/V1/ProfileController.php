@@ -336,6 +336,7 @@ class ProfileController extends Controller
             'drinking'          => 'sometimes|nullable|string|max:50',
             'about'             => 'sometimes|nullable|string|max:1000',
             'marital_status'    => 'sometimes|nullable|string|max:50',
+            'have_children'     => 'sometimes|nullable|boolean',
             'hobbies'           => 'sometimes|nullable',
             'family_type'       => 'sometimes|nullable|string|max:50',
             'family_values'     => 'sometimes|nullable|string|max:50',
@@ -413,6 +414,10 @@ class ProfileController extends Controller
                     'hobbies'         => $hobbiesFormatted,
                 ], fn($val) => !is_null($val));
 
+                if ($request->has('have_children')) {
+                    $rawHc = $request->input('have_children');
+                    $profileData['have_children'] = ($rawHc === null || $rawHc === '') ? null : $request->boolean('have_children');
+                }
                 if (!empty($profileData)) {
                     $profile = Profile::updateOrCreate(['user_id' => $user->id], $profileData);
                     $profile->updateCompletion();
@@ -470,6 +475,10 @@ class ProfileController extends Controller
                     ], fn($v) => !is_null($v)));
                 }
             });
+
+            $user->touch();
+            \Illuminate\Support\Facades\Cache::forget("user_profile_{$user->id}");
+            \Illuminate\Support\Facades\Cache::forget("user_photos_{$user->id}");
 
             return response()->json([
                 'status'  => true,
@@ -704,6 +713,7 @@ class ProfileController extends Controller
         ]);
 
         $user->update(['profile_photo' => $photoPath]);
+        $user->touch();
         $user->profile?->updateCompletion();
 
         return response()->json([
@@ -1602,7 +1612,7 @@ class ProfileController extends Controller
             return response()->json(['status' => false, 'message' => 'Photo is blurred on request.'], 403);
         }
 
-        return response()->file($resolvedFile);
+        return response()->file($resolvedFile, ['Cache-Control' => 'private, no-cache, must-revalidate']);
     }
 
     /**
@@ -1654,6 +1664,6 @@ class ProfileController extends Controller
             return response()->json(['status' => false, 'message' => 'Photo is blurred on request.'], 403);
         }
 
-        return response()->file($resolvedFile);
+        return response()->file($resolvedFile, ['Cache-Control' => 'private, no-cache, must-revalidate']);
     }
 }

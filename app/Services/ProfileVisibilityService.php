@@ -184,6 +184,11 @@ class ProfileVisibilityService
             return $url;
         }
 
+        if (!str_contains($url, 'pv=')) {
+            $sep = str_contains($url, '?') ? '&' : '?';
+            $url .= $sep . 'pv=' . $target->photoVersionToken();
+        }
+
         return $this->appendSignedViewerParams($url, $viewer->id, 'photo', $target->id);
     }
 

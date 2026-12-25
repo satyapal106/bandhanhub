@@ -15,6 +15,8 @@ use App\Models\Subscription;
 use App\Models\User;
 use App\Models\UserNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
@@ -74,7 +76,9 @@ class AccountDeletionService
 
             // Revoke all Sanctum API tokens & web DB sessions immediately
             $locked->tokens()->delete();
-            DB::table('sessions')->where('user_id', $locked->id)->delete();
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $locked->id)->delete();
+            }
 
             // Cancel active subscription / recurring billing while preserving financial records intact
             $hadActiveSubscription = $locked->hasActiveSubscription();
@@ -180,22 +184,36 @@ class AccountDeletionService
                 'completed_at'            => now(),
             ]);
 
-            activity()
-                ->performedOn($locked)
-                ->causedBy($actor ?? $locked)
-                ->withProperties([
-                    'action'      => 'permanent_delete',
-                    'old_status'  => $oldStatus,
-                    'new_status'  => UserStatus::DELETED->value,
-                    'reason_code' => $normalizedCode,
-                ])
-                ->log('Permanently deleted user account and released mobile number');
+            try {
+                activity()
+                    ->performedOn($locked)
+                    ->causedBy($actor ?? $locked)
+                    ->withProperties([
+                        'action'      => 'permanent_delete',
+                        'old_status'  => $oldStatus,
+                        'new_status'  => UserStatus::DELETED->value,
+                        'reason_code' => $normalizedCode,
+                    ])
+                    ->log('Permanently deleted user account and released mobile number');
+            } catch (\Throwable $e) {
+                Log::warning('AccountDeletionService: activity log failed', [
+                    'user_id' => $locked->id,
+                    'error'   => $e->getMessage(),
+                ]);
+            }
 
             $deletedUserId = (int) $locked->id;
             $pathsSnapshot = array_values(array_unique($pathsToDelete));
 
             DB::afterCommit(function () use ($deletedUserId, $pathsSnapshot) {
-                CleanupDeletedAccountFilesJob::dispatch($deletedUserId, $pathsSnapshot);
+                try {
+                    CleanupDeletedAccountFilesJob::dispatch($deletedUserId, $pathsSnapshot);
+                } catch (\Throwable $e) {
+                    Log::warning('AccountDeletionService: cleanup job dispatch failed', [
+                        'user_id' => $deletedUserId,
+                        'error'   => $e->getMessage(),
+                    ]);
+                }
             });
 
             return [

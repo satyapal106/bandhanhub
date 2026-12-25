@@ -82,6 +82,7 @@ class AuthController extends Controller
             'profile_for'           => 'required|string|max:50',
             'dob'                   => 'required|date|before:-18 years',
             'marital_status'        => 'required|string|max:50',
+            'have_children'         => 'nullable|boolean',
             'religion'              => 'required|string|max:100',
             'community_id'          => ['nullable', 'exists:communities,id', new \App\Rules\CommunityBelongsToReligion($request->input('religion'))],
             'mother_tongue'         => 'nullable|string|max:100',
@@ -248,6 +249,7 @@ class AuthController extends Controller
                     'smoking'         => $request->smoking,
                     'drinking'        => $request->drinking,
                     'marital_status'  => $request->marital_status,
+                    'have_children'   => ($request->has('have_children') && $request->input('have_children') !== null && $request->input('have_children') !== '') ? $request->boolean('have_children') : null,
                     'bio'             => $request->about,
                     'hobbies'         => $hobbiesFormatted,
                 ]);

@@ -347,16 +347,24 @@ class User extends Authenticatable
         return null;
     }
 
+    public function photoVersionToken(): string
+    {
+        $primaryPhoto = $this->relationLoaded('primaryPhoto') ? $this->primaryPhoto : $this->primaryPhoto()->first();
+        $seed = (string) ($this->profile_photo ?: ($primaryPhoto?->path ?: '') . '|' . ($primaryPhoto?->id ?? '') . '|' . ($this->updated_at?->timestamp ?? '0'));
+        return substr(md5($seed), 0, 10);
+    }
+
     public function getPhotoUrlAttribute(): string
     {
+        $pv = $this->photoVersionToken();
         if ($this->profile_photo) {
             return static::resolveDirectPhotoUrl($this->profile_photo)
-                ?? route('photos.profile', $this->id);
+                ?? (route('photos.profile', $this->id) . '?pv=' . $pv);
         }
         $primaryPhoto = $this->relationLoaded('primaryPhoto') ? $this->primaryPhoto : $this->primaryPhoto()->first();
         if ($primaryPhoto && $primaryPhoto->path) {
             return static::resolveDirectPhotoUrl($primaryPhoto->path)
-                ?? route('photos.stream', $primaryPhoto->id);
+                ?? (route('photos.stream', $primaryPhoto->id) . '?pv=' . $pv);
         }
         return static::defaultPhotoUrl($this->gender);
     }
@@ -379,14 +387,15 @@ class User extends Authenticatable
         }
 
         $expiresAt = \Illuminate\Support\Carbon::createFromTimestamp(((int) floor(time() / 43200) + 2) * 43200);
+        $pv = $this->photoVersionToken();
 
         if ($this->profile_photo) {
             if ($direct = static::resolveDirectPhotoUrl($this->profile_photo)) {
                 return $direct;
             }
             return $viewer
-                ? route('photos.profile', $this->id)
-                : \Illuminate\Support\Facades\URL::temporarySignedRoute('photos.profile', $expiresAt, ['id' => $this->id], false);
+                ? (route('photos.profile', $this->id) . '?pv=' . $pv)
+                : \Illuminate\Support\Facades\URL::temporarySignedRoute('photos.profile', $expiresAt, ['id' => $this->id, 'pv' => $pv], false);
         }
 
         $primaryPhoto = $this->relationLoaded('primaryPhoto') ? $this->primaryPhoto : $this->primaryPhoto()->first();
@@ -399,8 +408,8 @@ class User extends Authenticatable
                 return $direct;
             }
             return $viewer
-                ? route('photos.stream', $primaryPhoto->id)
-                : \Illuminate\Support\Facades\URL::temporarySignedRoute('photos.stream', $expiresAt, ['id' => $primaryPhoto->id], false);
+                ? (route('photos.stream', $primaryPhoto->id) . '?pv=' . $pv)
+                : \Illuminate\Support\Facades\URL::temporarySignedRoute('photos.stream', $expiresAt, ['id' => $primaryPhoto->id, 'pv' => $pv], false);
         }
 
         return static::defaultPhotoUrl($this->gender);
