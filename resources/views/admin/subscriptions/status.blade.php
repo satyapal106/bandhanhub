@@ -208,13 +208,21 @@
                         </div>
                     @else
                         {{-- User overview --}}
+                        @php
+                            $subUserName = $subscription->user?->name ?? 'Deleted User';
+                            $subUserPhoto = $subscription->user?->photo_url ?? ('https://ui-avatars.com/api/?name=' . urlencode($subUserName) . '&color=8d1329&background=faf7f2');
+                        @endphp
                         <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-xl border border-gray-100">
-                            <img src="{{ $subscription->user->photo_url ?? 'https://ui-avatars.com/api/?name='.urlencode($subscription->user->name).'&color=8d1329&background=faf7f2' }}" alt="" class="w-10 h-10 rounded-full object-cover border border-gray-200">
+                            <img src="{{ $subUserPhoto }}" alt="" class="w-10 h-10 rounded-full object-cover border border-gray-200">
                             <div class="min-w-0 flex-1">
                                 <h4 class="font-bold text-darkgray text-sm truncate">
-                                    <a href="{{ route('admin.users.show', $subscription->user_id) }}" class="hover:text-maroon transition-colors" target="_blank">{{ $subscription->user->name }}</a>
+                                    @if($subscription->user)
+                                        <a href="{{ route('admin.users.show', $subscription->user_id) }}" class="hover:text-maroon transition-colors" target="_blank">{{ $subUserName }}</a>
+                                    @else
+                                        <span class="text-gray-400">{{ $subUserName }}</span>
+                                    @endif
                                 </h4>
-                                <p class="text-xs text-gray-500 truncate">{{ $subscription->user->email }} • {{ $subscription->user->profile_id ?? 'No Profile ID' }}</p>
+                                <p class="text-xs text-gray-500 truncate">{{ $subscription->user?->email ?? 'N/A' }} • {{ $subscription->user?->profile_id ?? 'No Profile ID' }}</p>
                             </div>
                             <a href="{{ route('admin.subscriptions.show', $subscription->id) }}" class="text-xs font-bold text-maroon hover:underline flex-shrink-0" target="_blank">
                                 View Sub #{{ $subscription->id }} →

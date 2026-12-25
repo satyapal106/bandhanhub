@@ -416,7 +416,7 @@ class ProfileController extends Controller
 
                 if ($request->has('have_children')) {
                     $rawHc = $request->input('have_children');
-                    $profileData['have_children'] = ($rawHc === null || $rawHc === '') ? null : $request->boolean('have_children');
+                    $profileData['have_children'] = ($rawHc === null || $rawHc === '') ? false : $request->boolean('have_children');
                 }
                 if (!empty($profileData)) {
                     $profile = Profile::updateOrCreate(['user_id' => $user->id], $profileData);

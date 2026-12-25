@@ -156,13 +156,25 @@ class PlanNotificationService
         };
 
         $formattedNew = number_format($newPrice, 0);
+        $formattedOld = number_format($oldPrice, 0);
         $isDrop = $oldPrice > 0 && $newPrice < $oldPrice;
-        $title = $isDrop
-            ? "Special Offer: {$plan->name} Plan 🎉"
-            : "Subscription Offer: {$plan->name} Plan 👑";
-        $message = "Bandhan Hub {$plan->name} subscription is now available at ₹{$formattedNew} for {$periodLabel} — check out the offer!";
 
-        return $this->broadcastToFreeUsers($plan, $title, $message);
+        if ($isDrop) {
+            $discountPct = (int) round((($oldPrice - $newPrice) / $oldPrice) * 100);
+            $title = $discountPct >= 1
+                ? "🔥 Special Offer: {$plan->name} Plan ({$discountPct}% OFF)!"
+                : "🔥 Price Drop Alert: {$plan->name} Plan!";
+            $message = "Great news! BandhanHub {$plan->name} ({$periodLabel}) is now just ₹{$formattedNew} (was ₹{$formattedOld}). Unlock unlimited chats & verified contacts — grab this offer now!";
+        } else {
+            $title = "👑 Offer Update: {$plan->name} Plan at ₹{$formattedNew}";
+            $message = "BandhanHub {$plan->name} subscription is now available at ₹{$formattedNew} for {$periodLabel} — unlock unlimited chat, verified contacts & priority matches!";
+        }
+
+        return $this->broadcastToFreeUsers($plan, $title, $message, [
+            'new_price'    => (string) $newPrice,
+            'old_price'    => (string) $oldPrice,
+            'period_label' => $periodLabel,
+        ]);
     }
 
     public static function findPrimaryPriceDrop(Plan $plan, array $oldPrices): ?array
@@ -191,15 +203,16 @@ class PlanNotificationService
         return null;
     }
 
-    protected function broadcastToFreeUsers(Plan $plan, string $title, string $message): int
+    protected function broadcastToFreeUsers(Plan $plan, string $title, string $message, array $extraData = []): int
     {
         $link = route('membership');
-        $pushData = [
+        $pushData = array_merge([
             'type'      => 'subscription',
             'plan_id'   => $plan->id,
             'plan_slug' => $plan->slug,
+            'plan_name' => $plan->name,
             'screen'    => 'SubscriptionScreen',
-        ];
+        ], $extraData);
 
         return FirebaseNotificationService::broadcastToUsers(
             $this->freeUsersQuery(),
@@ -213,7 +226,8 @@ class PlanNotificationService
     }
 
     /**
-     * Target strictly active Free / Non-Subscribed / Expired-plan users.
+     * Target strictly active Free / Non-Subscribed / Expired-plan users
+     * matching User::hasActiveSubscription() eligibility semantics.
      */
     protected function freeUsersQuery(): Builder
     {
@@ -229,12 +243,23 @@ class PlanNotificationService
                     })
                     ->where(function ($paid) {
                         $paid->where('amount', '>', 0)
-                            ->orWhereNotIn(DB::raw('LOWER(COALESCE(plan, ""))'), ['free', 'basic']);
+                            ->orWhereNotIn(
+                                DB::raw("LOWER(COALESCE(NULLIF(plan, ''), plan_name, ''))"),
+                                ['', 'free', 'basic', 'free plan', 'free member']
+                            );
                     });
             })
             ->where(function ($q) {
-                $q->whereDoesntHave('profile')
-                    ->orWhereHas('profile', fn ($pq) => $pq->where('is_premium', false)->orWhereNull('is_premium'));
+                // Users with expired paid history are always eligible even if profile.is_premium is stale
+                $q->whereHas('subscriptions', function ($sub) {
+                    $sub->where('amount', '>', 0)
+                        ->orWhereNotIn(
+                            DB::raw("LOWER(COALESCE(NULLIF(plan, ''), plan_name, ''))"),
+                            ['', 'free', 'basic', 'free plan', 'free member']
+                        );
+                })
+                ->orWhereDoesntHave('profile')
+                ->orWhereHas('profile', fn ($pq) => $pq->where('is_premium', false)->orWhereNull('is_premium'));
             });
     }
 }

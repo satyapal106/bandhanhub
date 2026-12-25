@@ -24,7 +24,7 @@ class Subscription extends Model
         'features_snapshot' => 'array',
     ];
 
-    public function user() { return $this->belongsTo(User::class); }
+    public function user() { return $this->belongsTo(User::class)->withTrashed(); }
     public function subscriptionPlan() { return $this->belongsTo(Plan::class, 'plan_id')->withTrashed(); }
     public function payments() { return $this->hasMany(SubscriptionPayment::class); }
 

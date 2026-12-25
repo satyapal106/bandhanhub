@@ -13,7 +13,7 @@ class Conversation extends Model
     public function userTwo() { return $this->belongsTo(User::class, 'user_two_id'); }
     public function interest(){ return $this->belongsTo(Interest::class); }
     public function messages() { return $this->hasMany(Message::class); }
-    public function latestMessage() { return $this->hasOne(Message::class)->latest(); }
+    public function latestMessage() { return $this->hasOne(Message::class)->latestOfMany(); }
 
     public function otherUser(int $authUserId): ?User
     {
@@ -26,6 +26,7 @@ class Conversation extends Model
 
         $directUnread = $this->messages()
             ->where('sender_id', '!=', $userId)
+            ->where('is_deleted_by_receiver', false)
             ->whereNull('read_at')
             ->count();
 

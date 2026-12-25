@@ -222,7 +222,8 @@ class PlanNotificationTest extends TestCase
         $this->assertDatabaseHas('user_notifications', [
             'user_id' => $users['freeUser']->id,
             'type'    => 'subscription',
-            'message' => 'Bandhan Hub Silver Offer subscription is now available at ₹299 for 1 month — check out the offer!',
+            'title'   => '🔥 Special Offer: Silver Offer Plan (40% OFF)!',
+            'message' => 'Great news! BandhanHub Silver Offer (1 month) is now just ₹299 (was ₹499). Unlock unlimited chats & verified contacts — grab this offer now!',
         ]);
         $this->assertDatabaseHas('user_notifications', [
             'user_id' => $users['expiredUser']->id,

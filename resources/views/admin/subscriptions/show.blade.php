@@ -1,6 +1,6 @@
 @extends('layouts.admin')
 
-@section('title', 'Subscription Details: ' . $subscription->user->name)
+@section('title', 'Subscription Details: ' . ($subscription->user?->name ?? 'Deleted User'))
 @section('page-title', 'Subscription Details')
 
 @section('content')
@@ -17,11 +17,19 @@
     <div class="space-y-6">
         <!-- User Info -->
         <div class="bg-white rounded-xl border border-gray-200 p-6 shadow-sm text-center relative overflow-hidden">
-            <img src="{{ $subscription->user->photo_url ?? 'https://ui-avatars.com/api/?name='.urlencode($subscription->user->name).'&color=8d1329&background=faf7f2' }}" alt="" class="w-20 h-20 rounded-full object-cover mx-auto border-2 border-gray-100 shadow-sm">
+            @php
+                $subUserName = $subscription->user?->name ?? 'Deleted User';
+                $subUserPhoto = $subscription->user?->photo_url ?? ('https://ui-avatars.com/api/?name=' . urlencode($subUserName) . '&color=8d1329&background=faf7f2');
+            @endphp
+            <img src="{{ $subUserPhoto }}" alt="" class="w-20 h-20 rounded-full object-cover mx-auto border-2 border-gray-100 shadow-sm">
             <h2 class="mt-3 text-lg font-bold text-darkgray">
-                <a href="{{ route('admin.users.show', $subscription->user_id) }}" class="hover:text-maroon transition-colors">{{ $subscription->user->name }}</a>
+                @if($subscription->user)
+                    <a href="{{ route('admin.users.show', $subscription->user_id) }}" class="hover:text-maroon transition-colors">{{ $subUserName }}</a>
+                @else
+                    <span class="text-gray-400">{{ $subUserName }}</span>
+                @endif
             </h2>
-            <p class="text-xs text-gray-500">{{ $subscription->user->email }} • {{ $subscription->user->phone ?? 'No Phone' }}</p>
+            <p class="text-xs text-gray-500">{{ $subscription->user?->email ?? 'N/A' }} • {{ $subscription->user?->phone ?? 'No Phone' }}</p>
             
             <div class="mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 gap-4 text-center">
                 <div>

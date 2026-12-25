@@ -34,13 +34,13 @@ class ChatController extends Controller
             'userOne.primaryPhoto',
             'userTwo.profile',
             'userTwo.primaryPhoto',
-            'latestMessage'
         ])
             ->where(function ($q) use ($authUser) {
                 $q->where('user_one_id', $authUser->id)
                   ->orWhere('user_two_id', $authUser->id);
             })
             ->orderByDesc('last_message_at')
+            ->orderByDesc('id')
             ->paginate(min((int) ($request->input('per_page', 20)), 50));
 
         $hasActiveSub = $authUser->hasActiveSubscription();
@@ -56,16 +56,40 @@ class ChatController extends Controller
             ->values()
             ->all();
 
-        // Batch-load unread message counts, notification counts, block pairs, and accepted interests
+        // Batch-load unread message counts, notification counts, latest visible messages, block pairs, and accepted interests
         $unreadMsgCounts = !empty($convIds)
             ? Message::whereIn('conversation_id', $convIds)
                 ->where('sender_id', '!=', $authUser->id)
+                ->where('is_deleted_by_receiver', false)
                 ->whereNull('read_at')
                 ->selectRaw('conversation_id, COUNT(*) as cnt')
                 ->groupBy('conversation_id')
                 ->pluck('cnt', 'conversation_id')
                 ->all()
             : [];
+
+        $latestVisibleMsgs = [];
+        if (!empty($convIds)) {
+            $latestMsgIds = Message::whereIn('conversation_id', $convIds)
+                ->where(function ($q) use ($authUser) {
+                    $q->where(function ($sq) use ($authUser) {
+                        $sq->where('sender_id', $authUser->id)->where('is_deleted_by_sender', false);
+                    })->orWhere(function ($sq) use ($authUser) {
+                        $sq->where('sender_id', '!=', $authUser->id)->where('is_deleted_by_receiver', false);
+                    });
+                })
+                ->selectRaw('conversation_id, MAX(id) as max_id')
+                ->groupBy('conversation_id')
+                ->pluck('max_id', 'conversation_id')
+                ->all();
+
+            if (!empty($latestMsgIds)) {
+                $latestVisibleMsgs = Message::whereIn('id', array_values($latestMsgIds))
+                    ->get()
+                    ->keyBy('conversation_id')
+                    ->all();
+            }
+        }
 
         $unreadNotifCounts = !empty($otherUserIds)
             ? UserNotification::where('user_id', $authUser->id)
@@ -115,6 +139,7 @@ class ChatController extends Controller
             $visibilityService,
             $unreadMsgCounts,
             $unreadNotifCounts,
+            $latestVisibleMsgs,
             $blockedSet,
             $acceptedSet
         ) {
@@ -172,14 +197,15 @@ class ChatController extends Controller
                 (int) ($unreadMsgCounts[$conv->id] ?? 0),
                 $otherId > 0 ? (int) ($unreadNotifCounts[$otherId] ?? 0) : 0
             );
+            $latestMsg = $latestVisibleMsgs[$conv->id] ?? null;
 
             return [
                 'id'                   => $conv->id,
-                'last_message_at'      => $conv->last_message_at?->toIso8601String(),
+                'last_message_at'      => ($latestMsg?->created_at ?? $conv->last_message_at)?->toIso8601String(),
                 'unread_count'         => $unreadCount,
                 'is_mutually_accepted' => $isMutuallyAccepted,
                 'can_message'          => $canViewMessages,
-                'latest_message'       => $conv->latestMessage ? $this->formatMessage($conv->latestMessage, $authUser->id, $canViewMessages) : null,
+                'latest_message'       => $latestMsg ? $this->formatMessage($latestMsg, $authUser->id, $canViewMessages) : null,
                 'recipient'            => $otherUser ? array_merge([
                     'id'           => $otherUser->id,
                     'public_id'    => $otherUser->public_id,
@@ -618,7 +644,8 @@ class ChatController extends Controller
             \App\Services\FirebaseNotificationService::sendChatMessage(
                 $recipient->id,
                 $authUser,
-                $messageBody ?: ($attachmentType === 'image' ? 'Sent a photo' : 'Sent an attachment')
+                $messageBody ?: ($attachmentType === 'image' ? 'Sent a photo' : 'Sent an attachment'),
+                $conversation->id
             );
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::warning('FCM Chat Message push failed: ' . $e->getMessage());

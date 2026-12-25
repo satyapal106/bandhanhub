@@ -24,15 +24,21 @@ class InterestController extends Controller
         /** @var User $authUser */
         $authUser = $request->user();
 
-        $type = $request->query('type', 'received'); // received, sent, accepted, rejected
+        $type = $request->query('type', 'received'); // received, sent, accepted, contacts, rejected
 
-        $query = Interest::with(['sender.profile', 'receiver.profile']);
+        $query = Interest::with([
+            'sender.profile',
+            'sender.primaryPhoto',
+            'receiver.profile',
+            'receiver.primaryPhoto',
+        ]);
 
         switch ($type) {
             case 'sent':
                 $query->where('sender_id', $authUser->id);
                 break;
             case 'accepted':
+            case 'contacts':
                 $query->where('status', 'accepted')
                       ->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id));
                 break;
@@ -46,12 +52,17 @@ class InterestController extends Controller
                 break;
         }
 
-        $interests = $query->latest()->paginate(15);
+        $interests = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(15);
+
+        $acceptedCount = Interest::where('status', 'accepted')
+            ->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id))
+            ->count();
 
         $counts = [
             'received' => Interest::where('receiver_id', $authUser->id)->where('status', 'pending')->count(),
-            'sent'     => Interest::where('sender_id', $authUser->id)->where('status', 'pending')->count(),
-            'accepted' => Interest::where('status', 'accepted')->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id))->count(),
+            'sent'     => Interest::where('sender_id', $authUser->id)->count(),
+            'accepted' => $acceptedCount,
+            'contacts' => $acceptedCount,
             'rejected' => Interest::where('status', 'rejected')->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id))->count(),
         ];
 

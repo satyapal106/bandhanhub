@@ -500,7 +500,7 @@ class AdminUserController extends Controller
 
     public function show(int $id)
     {
-        $user = User::with([
+        $user = User::withTrashed()->with([
             'profile', 'photos', 'familyDetail', 'partnerPreference', 'horoscopeDetail',
             'subscriptions', 'sentInterests', 'receivedInterests',
             'adminNotes.creator', 'loginHistories', 'reportsReceived.reporter'

@@ -136,11 +136,20 @@
                     @forelse($subscriptions as $sub)
                         <tr class="hover:bg-gray-50 transition-colors">
                             <td class="px-6 py-4">
+                                @php
+                                    $subUserName = $sub->user?->name ?? 'Deleted User';
+                                    $subUserEmail = $sub->user?->email ?? 'N/A';
+                                    $subUserPhoto = $sub->user?->photo_url ?? ('https://ui-avatars.com/api/?name=' . urlencode($subUserName) . '&color=8d1329&background=faf7f2');
+                                @endphp
                                 <div class="flex items-center gap-3">
-                                    <img src="{{ $sub->user->photo_url ?? 'https://ui-avatars.com/api/?name='.urlencode($sub->user->name).'&color=8d1329&background=faf7f2' }}" alt="" class="w-10 h-10 rounded-full object-cover">
+                                    <img src="{{ $subUserPhoto }}" alt="" class="w-10 h-10 rounded-full object-cover">
                                     <div>
-                                        <a href="{{ route('admin.users.show', $sub->user_id) }}" class="font-bold text-darkgray hover:text-maroon">{{ $sub->user->name }}</a>
-                                        <div class="text-xs text-gray-500">{{ $sub->user->email }}</div>
+                                        @if($sub->user)
+                                            <a href="{{ route('admin.users.show', $sub->user_id) }}" class="font-bold text-darkgray hover:text-maroon">{{ $subUserName }}</a>
+                                        @else
+                                            <span class="font-bold text-gray-400">{{ $subUserName }}</span>
+                                        @endif
+                                        <div class="text-xs text-gray-500">{{ $subUserEmail }}</div>
                                     </div>
                                 </div>
                             </td>

@@ -249,7 +249,7 @@ class AuthController extends Controller
                     'smoking'         => $request->smoking,
                     'drinking'        => $request->drinking,
                     'marital_status'  => $request->marital_status,
-                    'have_children'   => ($request->has('have_children') && $request->input('have_children') !== null && $request->input('have_children') !== '') ? $request->boolean('have_children') : null,
+                    'have_children'   => ($request->has('have_children') && $request->input('have_children') !== null && $request->input('have_children') !== '') ? $request->boolean('have_children') : false,
                     'bio'             => $request->about,
                     'hobbies'         => $hobbiesFormatted,
                 ]);

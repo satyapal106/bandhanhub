@@ -127,6 +127,7 @@ class FirebaseNotificationService
                     'sound'                   => 'default',
                     'default_vibrate_timings' => true,
                     'notification_priority'   => 'PRIORITY_HIGH',
+                    'visibility'              => 'PUBLIC',
                     'click_action'            => 'OPEN_APP',
                 ],
             ],
@@ -173,12 +174,33 @@ class FirebaseNotificationService
     }
 
     /**
+     * Resolve a valid HTTPS signed profile photo URL for FCM rich notifications.
+     */
+    protected static function resolvePushPhotoUrl(?User $recipient, ?User $sender): ?string
+    {
+        if (!$recipient || !$sender) {
+            return null;
+        }
+        try {
+            $candidate = app(ProfileVisibilityService::class)->getViewerPhotoUrl($recipient, $sender);
+            if (is_string($candidate) && str_starts_with($candidate, 'https://')) {
+                return $candidate;
+            }
+        } catch (\Throwable $e) {
+            // Skip broken/private image URL so FCM push still delivers cleanly
+        }
+        return null;
+    }
+
+    /**
      * Send push notification to a specific User ID
      */
     public static function sendToUser(int|string $userId, string $title, string $body, array $data = [], ?string $imageUrl = null): bool
     {
         $user = User::find($userId);
         if (!$user || empty($user->fcm_token)) {
+            $type = (string) ($data['type'] ?? '');
+            Log::info("[FCM] Skipped push for user {$userId}: missing fcm_token (type={$type})");
             return false;
         }
 
@@ -193,29 +215,34 @@ class FirebaseNotificationService
 
     /**
      * Send Chat Message Push
-     * Never exposes message content/previews to non-subscribed recipients.
+     * Never exposes message content/previews to non-subscribed recipients,
+     * and prompts non-subscribed users via Firebase push to upgrade and view.
      */
-    public static function sendChatMessage(int|string $recipientId, User $sender, string $messageText): bool
+    public static function sendChatMessage(int|string $recipientId, User $sender, string $messageText, ?int $conversationId = null): bool
     {
         $recipient = User::find($recipientId);
         $canViewMessageContent = $recipient && $recipient->hasActiveSubscription();
 
-        $title = $sender->name ?: 'Bandhanhub Match';
+        $senderName = trim((string) ($sender->name ?: 'BandhanHub Match'));
+        $title = $canViewMessageContent
+            ? $senderName
+            : "💬 New Message from {$senderName}";
         $body = $canViewMessageContent
             ? mb_strimwidth($messageText, 0, 100, '...')
-            : 'Sent you a new message. Upgrade your plan to view.';
-        $photoUrl = url('/api/v1/users/' . $sender->id . '/profile-photo');
+            : "🔒 Upgrade your subscription to read {$senderName}'s message & reply instantly!";
+        $photoUrl = self::resolvePushPhotoUrl($recipient, $sender);
 
         return self::sendToUser(
             $recipientId,
             $title,
             $body,
             [
-                'type'        => 'new_message',
-                'sender_id'   => $sender->id,
-                'sender_name' => $sender->name,
-                'is_locked'   => $canViewMessageContent ? 'false' : 'true',
-                'screen'      => $canViewMessageContent ? 'ChatScreen' : 'SubscriptionScreen',
+                'type'            => 'new_message',
+                'conversation_id' => $conversationId ? (string) $conversationId : '',
+                'sender_id'       => (string) $sender->id,
+                'sender_name'     => $senderName,
+                'is_locked'       => $canViewMessageContent ? 'false' : 'true',
+                'screen'          => $canViewMessageContent ? 'ChatScreen' : 'SubscriptionScreen',
             ],
             $photoUrl
         );
@@ -226,9 +253,10 @@ class FirebaseNotificationService
      */
     public static function sendProfileView(int|string $viewedUserId, User $viewer): bool
     {
+        $recipient = User::find($viewedUserId);
         $title = 'Bandhanhub';
         $body = "👀 " . ($viewer->name ?: 'Someone') . " viewed your profile!";
-        $photoUrl = url('/api/v1/users/' . $viewer->id . '/profile-photo');
+        $photoUrl = self::resolvePushPhotoUrl($recipient, $viewer);
 
         return self::sendToUser(
             $viewedUserId,
@@ -248,9 +276,10 @@ class FirebaseNotificationService
      */
     public static function sendInterestReceived(int|string $targetUserId, User $sender): bool
     {
+        $recipient = User::find($targetUserId);
         $title = 'Bandhanhub - New Interest 💖';
         $body = ($sender->name ?: 'A member') . " is interested in your profile!";
-        $photoUrl = url('/api/v1/users/' . $sender->id . '/profile-photo');
+        $photoUrl = self::resolvePushPhotoUrl($recipient, $sender);
 
         return self::sendToUser(
             $targetUserId,
@@ -270,9 +299,10 @@ class FirebaseNotificationService
      */
     public static function sendInterestAccepted(int|string $targetUserId, User $acceptor): bool
     {
+        $recipient = User::find($targetUserId);
         $title = 'Bandhanhub - Request Accepted 🎉';
         $body = ($acceptor->name ?: 'Match') . " accepted your interest request! You can chat now.";
-        $photoUrl = url('/api/v1/users/' . $acceptor->id . '/profile-photo');
+        $photoUrl = self::resolvePushPhotoUrl($recipient, $acceptor);
 
         return self::sendToUser(
             $targetUserId,

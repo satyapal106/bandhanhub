@@ -73,9 +73,15 @@ class AdminPlanController extends Controller implements HasMiddleware
             ->causedBy(auth()->user())
             ->log('Updated membership plan: ' . $plan->name);
 
-        \App\Services\PlanNotificationService::dispatchForPriceChange($plan->fresh(), $oldPrices);
+        $freshPlan = $plan->fresh();
+        $priceChange = \App\Services\PlanNotificationService::findPrimaryPriceChange($freshPlan, $oldPrices);
+        \App\Services\PlanNotificationService::dispatchForPriceChange($freshPlan, $oldPrices);
 
-        return redirect()->route('admin.plans.index')->with('success', 'Plan updated successfully.');
+        $successMsg = ($priceChange && $freshPlan->is_active && $freshPlan->is_visible)
+            ? 'Plan updated successfully. Offer notifications are being dispatched to non-subscribed users.'
+            : 'Plan updated successfully.';
+
+        return redirect()->route('admin.plans.index')->with('success', $successMsg);
     }
 
     public function destroy(Plan $plan)
