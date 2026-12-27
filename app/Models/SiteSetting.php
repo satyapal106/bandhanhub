@@ -189,8 +189,8 @@ class SiteSetting extends Model
             'referrer_reward_days'     => 2,
             'friend_reward_days'       => 2,
             'trial_plan_id'            => null,
-            'friend_trigger'           => 'signup_otp',       // signup, signup_otp, profile_complete
-            'referrer_trigger'         => 'profile_complete', // signup, signup_otp, profile_complete, admin_verified
+            'friend_trigger'           => 'signup', // signup, signup_otp, profile_complete
+            'referrer_trigger'         => 'signup', // signup, signup_otp, profile_complete, admin_verified
             'min_profile_completion'   => 60,
             'require_photo_for_reward' => true,
             'monthly_referrer_cap'     => 10,

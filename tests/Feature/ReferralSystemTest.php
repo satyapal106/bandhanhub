@@ -85,7 +85,7 @@ class ReferralSystemTest extends TestCase
             ->assertJsonPath('status', false);
     }
 
-    public function test_api_registration_with_referral_code_grants_2_day_trial_to_friend_and_referrer_on_profile_complete(): void
+    public function test_api_registration_with_referral_code_grants_2_day_trial_to_both_friend_and_referrer_immediately(): void
     {
         Storage::fake('local');
 
@@ -103,7 +103,7 @@ class ReferralSystemTest extends TestCase
         ]);
         $proofToken = app(\App\Services\OtpService::class)->issuePurposeToken($challenge, 'registration');
 
-        // 1. Register friend WITHOUT photo first (so friend gets 2-day trial via OTP, referrer waits for photo + completion)
+        // Register friend WITHOUT waiting for extra profile completion — BOTH friend and referrer immediately get 2-day trial!
         $res = $this->postJson('/api/v1/auth/register', [
             'name'               => 'Friend Aman',
             'email'              => 'aman.friend@example.com',
@@ -140,24 +140,12 @@ class ReferralSystemTest extends TestCase
             'status'          => 'active',
         ]);
 
+        // Referrer ALSO immediately received +2 Days Free Trial upon friend's registration
         $referral = Referral::where('referred_user_id', $friend->id)->firstOrFail();
-        $this->assertSame(Referral::STATUS_FRIEND_REWARDED, $referral->status);
-        $this->assertNull($referral->referrer_rewarded_at);
-        $this->assertFalse($this->referrer->fresh()->hasActiveSubscription());
-
-        // 2. Now friend adds photo + completes profile -> triggers Profile::updateCompletion() -> Referrer gets 2 Days Trial!
-        $friend->update(['profile_photo' => 'photos/sample.jpg']);
-        $friend->profile->update([
-            'height'         => '5ft 8in',
-            'annual_income'  => '10-15 LPA',
-            'diet'           => 'Vegetarian',
-            'bio'            => 'Looking for a caring partner.',
-        ]);
-        $friend->profile->updateCompletion();
-
-        $referral->refresh();
         $this->assertSame(Referral::STATUS_COMPLETED, $referral->status);
+        $this->assertNotNull($referral->friend_rewarded_at);
         $this->assertNotNull($referral->referrer_rewarded_at);
+        $this->assertSame(2, $referral->friend_reward_days);
         $this->assertSame(2, $referral->referrer_reward_days);
         $this->assertTrue($this->referrer->fresh()->hasActiveSubscription());
 
@@ -168,6 +156,51 @@ class ReferralSystemTest extends TestCase
             'payment_gateway' => 'referral',
             'status'          => 'active',
         ]);
+    }
+
+    public function test_optional_profile_complete_trigger_still_works_when_configured_in_admin(): void
+    {
+        SiteSetting::set('referral_settings', array_merge(SiteSetting::getDefaultReferralSettings(), [
+            'friend_trigger'   => 'signup_otp',
+            'referrer_trigger' => 'profile_complete',
+        ]), 'referral');
+
+        $friend = User::factory()->create([
+            'role'           => 'user',
+            'status'         => 'active',
+            'is_active'      => true,
+            'phone_verified' => true,
+        ]);
+        Profile::create(['user_id' => $friend->id]);
+
+        $referral = app(ReferralService::class)->registerReferral($friend, $this->referrer->referral_code);
+        $this->assertSame(Referral::STATUS_FRIEND_REWARDED, $referral->status);
+        $this->assertNull($referral->referrer_rewarded_at);
+        $this->assertFalse($this->referrer->fresh()->hasActiveSubscription());
+
+        // Friend adds photo + completes profile -> Referrer gets 2 Days Trial!
+        $friend->update(['profile_photo' => 'photos/sample.jpg']);
+        $friend->profile->update([
+            'profile_for'     => 'self',
+            'date_of_birth'   => '1996-05-15',
+            'marital_status'  => 'Never Married',
+            'religion'        => 'Hindu',
+            'education_level' => 'B.Tech',
+            'profession'      => 'Software Engineer',
+            'country'         => 'India',
+            'state'           => 'Maharashtra',
+            'city'            => 'Mumbai',
+            'height'          => '5ft 8in',
+            'annual_income'   => '10-15 LPA',
+            'diet'            => 'Vegetarian',
+            'bio'             => 'Looking for a caring partner.',
+        ]);
+        $friend->profile->updateCompletion();
+
+        $referral->refresh();
+        $this->assertSame(Referral::STATUS_COMPLETED, $referral->status);
+        $this->assertNotNull($referral->referrer_rewarded_at);
+        $this->assertTrue($this->referrer->fresh()->hasActiveSubscription());
     }
 
     public function test_referrer_with_active_paid_plan_gets_expiry_extended_by_2_days(): void
@@ -257,6 +290,11 @@ class ReferralSystemTest extends TestCase
 
     public function test_admin_can_manage_referral_settings_and_approve_or_reject_referrals(): void
     {
+        SiteSetting::set('referral_settings', array_merge(SiteSetting::getDefaultReferralSettings(), [
+            'friend_trigger'   => 'signup_otp',
+            'referrer_trigger' => 'profile_complete',
+        ]), 'referral');
+
         $friend = User::factory()->create(['role' => 'user', 'status' => 'active', 'is_active' => true, 'phone_verified' => false]);
         Profile::create(['user_id' => $friend->id]);
 
