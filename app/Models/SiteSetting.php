@@ -194,7 +194,8 @@ class SiteSetting extends Model
             'min_profile_completion'   => 60,
             'require_photo_for_reward' => true,
             'monthly_referrer_cap'     => 10,
-            'share_message_template'   => 'Join BandhanHub Matrimony using my referral code {code} and get {friend_days} Days Free Premium Trial! {link}',
+            'play_store_url'           => 'https://play.google.com/store/apps/details?id=com.bandhanhub',
+            'share_message_template'   => 'Join BandhanHub Matrimony using my referral code {code} and get {friend_days} Days Free Premium Trial! Download App: {link}',
         ];
     }
 
@@ -216,6 +217,9 @@ class SiteSetting extends Model
         $merged['require_photo_for_reward'] = (bool) ($merged['require_photo_for_reward'] ?? true);
         $merged['monthly_referrer_cap'] = max(0, (int) ($merged['monthly_referrer_cap'] ?? 10));
         $merged['trial_plan_id'] = !empty($merged['trial_plan_id']) ? (int) $merged['trial_plan_id'] : null;
+        $merged['play_store_url'] = !empty($merged['play_store_url'])
+            ? trim((string) $merged['play_store_url'])
+            : 'https://play.google.com/store/apps/details?id=com.bandhanhub';
 
         return $merged;
     }

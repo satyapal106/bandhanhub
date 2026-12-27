@@ -33,7 +33,7 @@ class SubscriptionController extends Controller
         $plans        = Subscription::planPricing();
         $features     = Subscription::planFeatures();
         $activeGateway = \App\Models\SiteSetting::getActivePaymentGateway();
-        $razorpayKey  = config('services.razorpay.key', '');
+        $razorpayKey  = $this->razorpayService->getKey();
         $paytmCheckoutJs = $this->paytmService->getCheckoutJsUrl();
         $paytmMid     = $this->paytmService->getMid();
         $paytmBaseUrl = $this->paytmService->getBaseUrl();
@@ -170,7 +170,7 @@ class SubscriptionController extends Controller
             $subscription = Subscription::create($subAttributes);
         }
 
-        $razorpayKey = config('services.razorpay.key');
+        $razorpayKey = $this->razorpayService->getKey();
 
         if ($request->wantsJson() || $request->ajax()) {
             return response()->json([

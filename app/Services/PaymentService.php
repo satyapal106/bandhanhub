@@ -154,7 +154,7 @@ class PaymentService
      */
     public function processWebhookPayload(array $payload, string $rawBody, ?string $signature): array
     {
-        $webhookSecret = config('services.razorpay.webhook_secret');
+        $webhookSecret = $this->razorpayService->getWebhookSecret();
 
         // 1. Signature Check
         if (empty($signature) || empty($webhookSecret) || !$this->verifyWebhookSignature($rawBody, $signature, $webhookSecret)) {

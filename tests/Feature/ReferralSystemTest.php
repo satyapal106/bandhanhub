@@ -248,6 +248,8 @@ class ReferralSystemTest extends TestCase
             ->getJson('/api/v1/referrals')
             ->assertStatus(200)
             ->assertJsonPath('data.referral_code', $this->referrer->referral_code)
+            ->assertJsonPath('data.play_store_url', 'https://play.google.com/store/apps/details?id=com.bandhanhub')
+            ->assertJsonPath('data.share_url', 'https://play.google.com/store/apps/details?id=com.bandhanhub')
             ->assertJsonPath('data.stats.total_invited', 1)
             ->assertJsonPath('data.stats.rewarded_count', 1)
             ->assertJsonPath('data.stats.total_days_earned', 2);

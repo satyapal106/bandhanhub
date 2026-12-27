@@ -793,7 +793,7 @@ class PaymentApiController extends Controller
     {
         $rawPayload = $request->getContent();
         $signature  = $request->header('X-Razorpay-Signature');
-        $secret     = config('services.razorpay.webhook_secret');
+        $secret     = $this->razorpayService->getWebhookSecret();
 
         $isValid = $this->paymentService->verifyWebhookSignature($rawPayload, $signature, $secret);
         if (!$isValid) {

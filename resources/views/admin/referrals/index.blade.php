@@ -153,9 +153,14 @@
             </div>
 
             <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Google Play Store App Link</label>
+                <input type="url" name="play_store_url" value="{{ $settings['play_store_url'] ?? 'https://play.google.com/store/apps/details?id=com.bandhanhub' }}" placeholder="https://play.google.com/store/apps/details?id=com.bandhanhub" class="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-maroon focus:border-maroon">
+            </div>
+
+            <div>
                 <label class="block text-xs font-semibold text-gray-700 mb-1">Share Message Template</label>
                 <textarea name="share_message_template" rows="2" class="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-maroon focus:border-maroon">{{ $settings['share_message_template'] }}</textarea>
-                <p class="text-[11px] text-gray-400 mt-1">Placeholders: <code>{code}</code>, <code>{friend_days}</code>, <code>{referrer_days}</code>, <code>{link}</code></p>
+                <p class="text-[11px] text-gray-400 mt-1">Placeholders: <code>{code}</code>, <code>{friend_days}</code>, <code>{referrer_days}</code>, <code>{link}</code>, <code>{play_store_url}</code>, <code>{web_link}</code></p>
             </div>
 
             <div class="flex justify-end">

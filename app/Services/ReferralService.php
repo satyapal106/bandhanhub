@@ -436,11 +436,15 @@ class ReferralService
     {
         $code = $this->ensureUserReferralCode($user);
         $settings = SiteSetting::getReferralSettings();
-        $shareUrl = url('/r/' . $code);
+        $playStoreUrl = !empty($settings['play_store_url'])
+            ? trim((string) $settings['play_store_url'])
+            : 'https://play.google.com/store/apps/details?id=com.bandhanhub';
+        $webShareUrl = url('/r/' . $code);
+        $shareUrl = $playStoreUrl;
 
         $shareMessage = str_replace(
-            ['{code}', '{friend_days}', '{referrer_days}', '{link}'],
-            [$code, (string) $settings['friend_reward_days'], (string) $settings['referrer_reward_days'], $shareUrl],
+            ['{code}', '{friend_days}', '{referrer_days}', '{link}', '{play_store_url}', '{web_link}'],
+            [$code, (string) $settings['friend_reward_days'], (string) $settings['referrer_reward_days'], $shareUrl, $playStoreUrl, $webShareUrl],
             (string) $settings['share_message_template']
         );
 
@@ -482,9 +486,11 @@ class ReferralService
         })->values();
 
         return [
-            'referral_code' => $code,
-            'share_url'     => $shareUrl,
-            'share_message' => $shareMessage,
+            'referral_code'  => $code,
+            'play_store_url' => $playStoreUrl,
+            'web_share_url'  => $webShareUrl,
+            'share_url'      => $shareUrl,
+            'share_message'  => $shareMessage,
             'program'       => [
                 'is_enabled'               => (bool) $settings['is_enabled'],
                 'reward_mode'              => $settings['reward_mode'],

@@ -125,6 +125,7 @@ class AdminReferralController extends Controller implements HasMiddleware
             'min_profile_completion'   => 'required|integer|min:0|max:100',
             'require_photo_for_reward' => 'boolean',
             'monthly_referrer_cap'     => 'required|integer|min:0|max:500',
+            'play_store_url'           => 'nullable|url|max:300',
             'share_message_template'   => 'required|string|max:500',
         ]);
 
@@ -139,6 +140,7 @@ class AdminReferralController extends Controller implements HasMiddleware
             'min_profile_completion'   => (int) $validated['min_profile_completion'],
             'require_photo_for_reward' => $request->boolean('require_photo_for_reward'),
             'monthly_referrer_cap'     => (int) $validated['monthly_referrer_cap'],
+            'play_store_url'           => !empty($validated['play_store_url']) ? trim($validated['play_store_url']) : 'https://play.google.com/store/apps/details?id=com.bandhanhub',
             'share_message_template'   => trim($validated['share_message_template']),
         ];
 
