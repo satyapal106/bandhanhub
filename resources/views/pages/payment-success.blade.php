@@ -48,7 +48,7 @@
                 </div>
                 <div class="flex justify-between border-b border-gray-100 pb-2">
                     <span class="text-gray-500">Billing Cycle:</span>
-                    <span class="font-bold text-gray-900 uppercase">{{ $subscription->billing_cycle ?? 'yearly' }}</span>
+                    <span class="font-bold text-gray-900 uppercase">{{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle ?? 'yearly', $subscription->duration_days ?? null) }}</span>
                 </div>
                 <div class="flex justify-between border-b border-gray-100 pb-2">
                     <span class="text-gray-500">Amount Paid:</span>

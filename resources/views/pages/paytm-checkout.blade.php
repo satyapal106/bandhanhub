@@ -38,7 +38,7 @@
                 </div>
                 <div class="flex justify-between">
                     <span class="text-gray-500">Plan:</span>
-                    <span class="font-bold text-gray-800">{{ $subscription->plan_name }} ({{ ucfirst($subscription->billing_cycle) }})</span>
+                    <span class="font-bold text-gray-800">{{ $subscription->plan_name }} ({{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle, $subscription->duration_days) }})</span>
                 </div>
                 <div class="flex justify-between text-base border-t border-gray-200 pt-2 mt-2">
                     <span class="font-bold text-gray-900">Total Payable:</span>

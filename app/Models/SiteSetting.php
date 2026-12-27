@@ -179,6 +179,48 @@ class SiteSetting extends Model
     }
 
     /**
+     * Default referral program settings.
+     */
+    public static function getDefaultReferralSettings(): array
+    {
+        return [
+            'is_enabled'               => true,
+            'reward_mode'              => 'both', // both, referrer_only, friend_only
+            'referrer_reward_days'     => 2,
+            'friend_reward_days'       => 2,
+            'trial_plan_id'            => null,
+            'friend_trigger'           => 'signup_otp',       // signup, signup_otp, profile_complete
+            'referrer_trigger'         => 'profile_complete', // signup, signup_otp, profile_complete, admin_verified
+            'min_profile_completion'   => 60,
+            'require_photo_for_reward' => true,
+            'monthly_referrer_cap'     => 10,
+            'share_message_template'   => 'Join BandhanHub Matrimony using my referral code {code} and get {friend_days} Days Free Premium Trial! {link}',
+        ];
+    }
+
+    /**
+     * Retrieve merged referral settings with defaults.
+     */
+    public static function getReferralSettings(): array
+    {
+        $settings = self::get('referral_settings', []);
+        if (!is_array($settings)) {
+            $settings = [];
+        }
+
+        $merged = array_merge(self::getDefaultReferralSettings(), $settings);
+        $merged['is_enabled'] = (bool) ($merged['is_enabled'] ?? true);
+        $merged['referrer_reward_days'] = max(0, (int) ($merged['referrer_reward_days'] ?? 2));
+        $merged['friend_reward_days'] = max(0, (int) ($merged['friend_reward_days'] ?? 2));
+        $merged['min_profile_completion'] = max(0, min(100, (int) ($merged['min_profile_completion'] ?? 60)));
+        $merged['require_photo_for_reward'] = (bool) ($merged['require_photo_for_reward'] ?? true);
+        $merged['monthly_referrer_cap'] = max(0, (int) ($merged['monthly_referrer_cap'] ?? 10));
+        $merged['trial_plan_id'] = !empty($merged['trial_plan_id']) ? (int) $merged['trial_plan_id'] : null;
+
+        return $merged;
+    }
+
+    /**
      * Initialize all default settings into database if not present.
      */
     public static function initDefaults()
@@ -197,6 +239,10 @@ class SiteSetting extends Model
 
         if (!self::where('key', 'active_payment_gateway')->exists()) {
             self::set('active_payment_gateway', 'razorpay', 'payment', 'Active Payment Gateway');
+        }
+
+        if (!self::where('key', 'referral_settings')->exists()) {
+            self::set('referral_settings', self::getDefaultReferralSettings(), 'referral', 'Referral Program Configuration');
         }
     }
 }

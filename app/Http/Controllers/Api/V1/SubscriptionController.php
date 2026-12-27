@@ -152,7 +152,7 @@ class SubscriptionController extends Controller
     {
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'required|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['required', 'string', Plan::billingCycleValidationRule()],
         ]);
 
         /** @var User $authUser */
@@ -169,20 +169,17 @@ class SubscriptionController extends Controller
             ], 422);
         }
 
-        $cycle     = $request->billing_cycle;
-        $priceAttr = $cycle . '_price';
-        $amount    = (float) ($planRecord->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($planRecord->monthly_price ?? 0);
+        $resolved = $planRecord->resolveBillingOption($request->billing_cycle);
+        if (!$resolved) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Selected billing cycle is invalid for this plan.',
+            ], 422);
         }
 
-        $days = match ($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30,
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         // Create Razorpay Gateway Order for mobile app SDK integration
         $gatewayOrderId = null;
@@ -266,7 +263,7 @@ class SubscriptionController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'required|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['required', 'string', Plan::billingCycleValidationRule()],
             'callback_url'  => 'nullable|url',
         ]);
 
@@ -285,27 +282,17 @@ class SubscriptionController extends Controller
             ], 422);
         }
 
-        $cycle     = $request->billing_cycle;
-        $priceAttr = $cycle . '_price';
-        $amount    = (float) ($planRecord->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($planRecord->monthly_price ?? 0);
-        }
-
-        if ($amount <= 0) {
+        $resolved = $planRecord->resolveBillingOption($request->billing_cycle);
+        if (!$resolved || $resolved['amount'] <= 0) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Selected plan does not require payment or has zero amount.',
             ], 422);
         }
 
-        $days = match ($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30,
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         $orderId     = 'PAYTM_APP_' . $authUser->id . '_' . time() . '_' . strtoupper(Str::random(4));
         $custId      = 'CUST_' . str_pad($authUser->id, 5, '0', STR_PAD_LEFT);
@@ -573,13 +560,15 @@ class SubscriptionController extends Controller
      */
     protected function transformPlan(Plan $plan): array
     {
-        $pricing  = $this->formatPlanPricing($plan);
-        $features = $this->formatPlanFeatures($plan->features);
+        $pricing      = $this->formatPlanPricing($plan);
+        $features     = $this->formatPlanFeatures($plan->features);
+        $daysOptions  = $plan->getDaysOptions();
+        $primary      = $plan->getPrimaryDisplayPrice();
 
-        $monthly  = (float) ($plan->monthly_price ?? 0);
-        $yearly   = (float) ($plan->yearly_price ?? 0);
-        $isFree   = ($monthly == 0 && $yearly == 0);
-        $primaryPrice = $monthly > 0 ? $monthly : ($yearly > 0 ? $yearly : 0.0);
+        $monthly      = (float) ($plan->monthly_price ?? 0);
+        $yearly       = (float) ($plan->yearly_price ?? 0);
+        $isFree       = $plan->isFreePlan();
+        $primaryPrice = $isFree ? 0.0 : $primary['amount'];
 
         return [
             'id'                => $plan->id,
@@ -592,8 +581,11 @@ class SubscriptionController extends Controller
             'description'       => $plan->description ?? '',
             'price'             => $primaryPrice,
             'price_formatted'   => $isFree ? 'Free' : '₹' . number_format($primaryPrice, 2),
+            'primary_period'    => $primary['period'],
             'monthly_price'     => $monthly,
             'yearly_price'      => $yearly,
+            'days_pricing'      => $daysOptions,
+            'available_cycles'  => $plan->getAvailableCycles(),
             'pricing'           => $pricing,
             'joining_fee'       => (float) ($plan->joining_fee ?? 0),
             'renewal_price'     => $plan->renewal_price !== null ? (float) $plan->renewal_price : null,
@@ -630,6 +622,15 @@ class SubscriptionController extends Controller
             } else {
                 $pricing[$cycle] = null;
             }
+        }
+
+        foreach ($plan->getDaysOptions() as $opt) {
+            $pricing[$opt['cycle']] = [
+                'days'      => $opt['days'],
+                'label'     => $opt['label'],
+                'amount'    => $opt['price'],
+                'formatted' => $opt['price'] == 0 ? 'Free' : '₹' . number_format($opt['price'], 2),
+            ];
         }
 
         return $pricing;

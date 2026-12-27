@@ -93,6 +93,66 @@
                         <input type="number" step="0.01" name="joining_fee" value="{{ old('joining_fee', $plan->joining_fee ?? '0') }}" class="w-full border border-gray-300 rounded-lg p-2.5 text-sm focus:ring-maroon focus:border-maroon">
                     </div>
                 </div>
+
+                <!-- Days-Wise Subscription Pricing -->
+                @php
+                    $savedDaysPricing = old('days_pricing', isset($plan) ? ($plan->days_pricing ?? []) : []);
+                    if (!is_array($savedDaysPricing)) {
+                        $savedDaysPricing = [];
+                    }
+                    $savedDaysPricing = array_values($savedDaysPricing);
+                @endphp
+                <div class="mt-6 pt-5 border-t border-gray-100">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+                        <div>
+                            <h4 class="text-sm font-bold text-gray-800">Days-Wise Subscription Pricing (Optional)</h4>
+                            <p class="text-xs text-gray-500">Add custom day-based validity options (e.g., 2 Days, 7 Days, 15 Days). Works alone or alongside Monthly/Yearly pricing.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button type="button" onclick="addDaysPricingRow(2)" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition cursor-pointer">
+                                + 2 Days
+                            </button>
+                            <button type="button" onclick="addDaysPricingRow(7)" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition cursor-pointer">
+                                + 7 Days
+                            </button>
+                            <button type="button" onclick="addDaysPricingRow(15)" class="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-semibold rounded-lg transition cursor-pointer">
+                                + 15 Days
+                            </button>
+                            <button type="button" onclick="addDaysPricingRow()" class="px-3 py-1.5 bg-maroon hover:bg-gold text-white text-xs font-bold rounded-lg transition cursor-pointer">
+                                + Add Days Option
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="daysPricingRows" class="space-y-3">
+                        @forelse($savedDaysPricing as $idx => $dayRow)
+                            <div class="days-pricing-row grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-3 bg-gray-50 border border-gray-200 rounded-lg">
+                                <div class="sm:col-span-3">
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">Duration (Days) *</label>
+                                    <input type="number" min="1" max="3650" name="days_pricing[{{ $idx }}][days]" value="{{ $dayRow['days'] ?? '' }}" placeholder="e.g. 7" class="days-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon" required>
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">Price (₹) *</label>
+                                    <input type="number" step="0.01" min="0" name="days_pricing[{{ $idx }}][price]" value="{{ $dayRow['price'] ?? '' }}" placeholder="e.g. 99" class="price-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon" required>
+                                </div>
+                                <div class="sm:col-span-4">
+                                    <label class="block text-xs font-medium text-gray-600 mb-1">Display Label (Optional)</label>
+                                    <input type="text" maxlength="100" name="days_pricing[{{ $idx }}][label]" value="{{ $dayRow['label'] ?? '' }}" placeholder="e.g. 7 Days Pass" class="label-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon">
+                                </div>
+                                <div class="sm:col-span-1 flex justify-end">
+                                    <button type="button" onclick="removeDaysPricingRow(this)" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer" title="Remove">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                        @empty
+                        @endforelse
+                    </div>
+
+                    <p id="daysPricingEmptyMsg" class="text-xs text-gray-400 italic mt-2 {{ count($savedDaysPricing) > 0 ? 'hidden' : '' }}">
+                        No days-wise options added yet. Click "+ 2 Days", "+ 7 Days", or "+ Add Days Option" above to add one.
+                    </p>
+                </div>
             </div>
 
             <!-- Features Config -->
@@ -274,5 +334,70 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 });
+
+var daysPricingIndex = {{ count($savedDaysPricing ?? []) }};
+
+function updateDaysPricingEmptyState() {
+    var rows = document.querySelectorAll('#daysPricingRows .days-pricing-row');
+    var emptyMsg = document.getElementById('daysPricingEmptyMsg');
+    if (emptyMsg) {
+        emptyMsg.classList.toggle('hidden', rows.length > 0);
+    }
+}
+
+function addDaysPricingRow(presetDays) {
+    var container = document.getElementById('daysPricingRows');
+    if (!container) return;
+
+    if (presetDays) {
+        var existing = Array.from(container.querySelectorAll('.days-input')).find(function(el) {
+            return parseInt(el.value, 10) === parseInt(presetDays, 10);
+        });
+        if (existing) {
+            var priceInput = existing.closest('.days-pricing-row').querySelector('.price-input');
+            if (priceInput) priceInput.focus();
+            return;
+        }
+    }
+
+    var idx = daysPricingIndex++;
+    var daysVal = presetDays ? String(presetDays) : '';
+    var labelPlaceholder = presetDays ? (presetDays + ' Days') : 'e.g. 7 Days Pass';
+
+    var row = document.createElement('div');
+    row.className = 'days-pricing-row grid grid-cols-1 sm:grid-cols-12 gap-3 items-end p-3 bg-gray-50 border border-gray-200 rounded-lg';
+    row.innerHTML =
+        '<div class="sm:col-span-3">' +
+            '<label class="block text-xs font-medium text-gray-600 mb-1">Duration (Days) *</label>' +
+            '<input type="number" min="1" max="3650" name="days_pricing[' + idx + '][days]" value="' + daysVal + '" placeholder="e.g. 7" class="days-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon" required>' +
+        '</div>' +
+        '<div class="sm:col-span-4">' +
+            '<label class="block text-xs font-medium text-gray-600 mb-1">Price (₹) *</label>' +
+            '<input type="number" step="0.01" min="0" name="days_pricing[' + idx + '][price]" value="" placeholder="e.g. 99" class="price-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon" required>' +
+        '</div>' +
+        '<div class="sm:col-span-4">' +
+            '<label class="block text-xs font-medium text-gray-600 mb-1">Display Label (Optional)</label>' +
+            '<input type="text" maxlength="100" name="days_pricing[' + idx + '][label]" value="" placeholder="' + labelPlaceholder + '" class="label-input w-full border border-gray-300 rounded-lg p-2 text-sm focus:ring-maroon focus:border-maroon">' +
+        '</div>' +
+        '<div class="sm:col-span-1 flex justify-end">' +
+            '<button type="button" onclick="removeDaysPricingRow(this)" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer" title="Remove">' +
+                '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>' +
+            '</button>' +
+        '</div>';
+
+    container.appendChild(row);
+    updateDaysPricingEmptyState();
+
+    var focusEl = presetDays ? row.querySelector('.price-input') : row.querySelector('.days-input');
+    if (focusEl) focusEl.focus();
+}
+
+function removeDaysPricingRow(btn) {
+    var row = btn.closest('.days-pricing-row');
+    if (row) {
+        row.remove();
+        updateDaysPricingEmptyState();
+    }
+}
 </script>
 @endsection

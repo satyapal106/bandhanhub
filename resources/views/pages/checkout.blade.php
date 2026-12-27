@@ -71,7 +71,7 @@
                                     {{ $subscription->plan_name ?? 'Gold Membership' }}
                                 </h2>
                                 <span class="bg-[#FCE8EC] text-[#7B1324] border border-[#F2AAB5] text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider shadow-2xs">
-                                    {{ strtoupper($subscription->billing_cycle ?? 'monthly') }}
+                                    {{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle ?? 'monthly', $subscription->duration_days ?? null) }}
                                 </span>
                             </div>
                             <p class="text-xs text-gray-500 mt-0.5">
@@ -190,7 +190,7 @@
                     {{-- Price Breakdown --}}
                     <div class="space-y-2 pt-1 text-xs sm:text-[13px] text-gray-600">
                         <div class="flex justify-between items-center">
-                            <span>Plan Price ({{ ucfirst($subscription->billing_cycle ?? 'monthly') }})</span>
+                            <span>Plan Price ({{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle ?? 'monthly', $subscription->duration_days ?? null) }})</span>
                             <span class="font-bold text-gray-900">₹{{ number_format($amount, 2) }}</span>
                         </div>
                         <div class="flex justify-between items-center">

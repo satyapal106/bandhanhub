@@ -232,7 +232,7 @@
                         <div class="space-y-2.5 text-xs divide-y divide-gray-100 pt-1">
                             <div class="flex items-center justify-between py-1.5">
                                 <span class="text-gray-500 font-medium">Plan Name:</span>
-                                <span class="font-bold text-darkgray">{{ $subscription->plan_name ?? (optional($subscription->subscriptionPlan)->name ?? ucfirst($subscription->plan)) }} ({{ $subscription->billing_cycle }})</span>
+                                <span class="font-bold text-darkgray">{{ $subscription->plan_name ?? (optional($subscription->subscriptionPlan)->name ?? ucfirst($subscription->plan)) }} ({{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle, $subscription->duration_days) }})</span>
                             </div>
                             <div class="flex items-center justify-between py-1.5">
                                 <span class="text-gray-500 font-medium">DB Amount:</span>
@@ -336,7 +336,7 @@
                                 </td>
                                 <td class="py-3 px-4">
                                     <span class="font-bold text-darkgray">{{ $order->plan_name ?? (optional($order->subscriptionPlan)->name ?? ucfirst($order->plan)) }}</span>
-                                    <span class="text-[10px] text-gray-400 block capitalize">{{ $order->billing_cycle }}</span>
+                                    <span class="text-[10px] text-gray-400 block capitalize">{{ \App\Models\Plan::formatBillingCycle($order->billing_cycle, $order->duration_days) }}</span>
                                 </td>
                                 <td class="py-3 px-4 font-bold text-darkgray">
                                     ₹{{ number_format((float) $order->amount, 2) }}

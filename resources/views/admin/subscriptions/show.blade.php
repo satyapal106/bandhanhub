@@ -110,7 +110,7 @@
                 
                 <div>
                     <span class="text-gray-500 block text-xs mb-1">Amount & Cycle</span>
-                    <span class="font-semibold text-darkgray">₹{{ number_format($subscription->amount) }} / <span class="capitalize">{{ str_replace('_', ' ', $subscription->billing_cycle) }}</span></span>
+                    <span class="font-semibold text-darkgray">₹{{ number_format($subscription->amount) }} / <span class="capitalize">{{ \App\Models\Plan::formatBillingCycle($subscription->billing_cycle, $subscription->duration_days) }}</span></span>
                 </div>
                 
                 <div>

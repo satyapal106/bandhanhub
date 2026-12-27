@@ -31,10 +31,30 @@ class AuthController extends Controller
         return view('pages.login');
     }
 
+    public function referralLanding(string $code)
+    {
+        $cleanCode = strtoupper(trim($code));
+        if ($cleanCode !== '') {
+            session(['pending_referral_code' => $cleanCode]);
+        }
+
+        if (Auth::check()) {
+            return redirect()->route('subscription.index');
+        }
+
+        return redirect()->route('register', ['ref' => $cleanCode]);
+    }
+
     public function showRegister(Request $request)
     {
         if (Auth::check()) {
             return Auth::user()->isAdmin() ? redirect()->route('admin.dashboard') : redirect()->route('dashboard');
+        }
+
+        if ($request->filled('ref')) {
+            session(['pending_referral_code' => strtoupper(trim((string) $request->query('ref')))]);
+        } elseif ($request->filled('referral_code')) {
+            session(['pending_referral_code' => strtoupper(trim((string) $request->query('referral_code')))]);
         }
 
         if ($request->filled('phone')) {
@@ -295,6 +315,14 @@ class AuthController extends Controller
         $user->tokens()->latest('id')->first()?->delete();
         session()->forget(['web_reactivation_phone', 'web_reactivation_token', 'web_reactivation_challenge_id']);
 
+        if ($referralCodeToApply !== '') {
+            app(\App\Services\ReferralService::class)->registerReferral($user, $referralCodeToApply, [
+                'ip_address' => $request->ip(),
+                'source'     => 'web_registration',
+            ]);
+            session()->forget('pending_referral_code');
+        }
+
         Auth::login($user, remember: true);
         $request->session()->regenerate();
 
@@ -522,17 +550,24 @@ class AuthController extends Controller
             'priorities'          => 'nullable|array',
 
             // Step 5: Contact, Photo & Security
-            'phone'    => ['required', 'string', 'max:15', \Illuminate\Validation\Rule::unique('users', 'active_phone')],
-            'email'    => ['required', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->whereNull('deleted_at'), 'max:200'],
-            'password' => 'nullable|string|min:8',
-            'photo'    => 'nullable|image|mimes:jpeg,jpg,png,webp|max:5120',
-            'terms'    => 'accepted',
+            'phone'         => ['required', 'string', 'max:15', \Illuminate\Validation\Rule::unique('users', 'active_phone')],
+            'email'         => ['required', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->whereNull('deleted_at'), 'max:200'],
+            'password'      => 'nullable|string|min:8',
+            'photo'         => 'nullable|image|mimes:jpeg,jpg,png,webp|max:5120',
+            'referral_code' => 'nullable|string|max:20',
+            'terms'         => 'accepted',
         ], [
             'dob.before'           => 'You must be at least 18 years old to register.',
             'profile_for.required' => 'Please select who you are creating this profile for.',
             'married_brothers.lte' => 'Married brothers count cannot exceed total brothers count.',
             'married_sisters.lte'  => 'Married sisters count cannot exceed total sisters count.',
         ]);
+
+        $explicitReferralCode = trim((string) $request->input('referral_code', ''));
+        $referralCodeToApply = $explicitReferralCode !== '' ? $explicitReferralCode : (string) session('pending_referral_code', '');
+        if ($explicitReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($explicitReferralCode)) {
+            return back()->withErrors(['referral_code' => 'Invalid or inactive referral code.'])->withInput();
+        }
 
         $generatedPassword = $request->input('password') ?: ('BH@' . \Illuminate\Support\Str::random(8));
 
@@ -667,6 +702,14 @@ class AuthController extends Controller
 
             return $user;
         });
+
+        if ($referralCodeToApply !== '') {
+            app(\App\Services\ReferralService::class)->registerReferral($user, $referralCodeToApply, [
+                'ip_address' => $request->ip(),
+                'source'     => 'web_registration',
+            ]);
+            session()->forget('pending_referral_code');
+        }
 
         Auth::login($user, remember: true);
 

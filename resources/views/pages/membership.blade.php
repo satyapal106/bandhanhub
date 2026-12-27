@@ -143,13 +143,16 @@
                     @forelse($allPlans as $index => $plan)
                         @php
                             $slug = strtolower($plan->slug);
-                            $isFree = $slug === 'free' || (float)$plan->monthly_price == 0;
+                            $isFree = $plan->isFreePlan();
                             $isSilver = $slug === 'silver' || ($index === 1 && !$isFree);
                             $isGold = $slug === 'gold' || $plan->is_popular || strtolower($plan->badge ?? '') === 'most popular';
 
                             $mPrice = (float)($plan->monthly_price ?? 0);
                             $yPrice = (float)($plan->yearly_price ?? ($mPrice > 0 ? $mPrice * 12 * 0.67 : 0));
                             $ySavings = $isGold ? '35%' : ($isSilver ? '20%' : '30%');
+                            $primaryPrice = $plan->getPrimaryDisplayPrice();
+                            $availableCycles = $plan->getAvailableCycles();
+                            $daysOptions = $plan->getDaysOptions();
 
                             $featuresList = [];
                             if($isFree) {
@@ -267,14 +270,19 @@
                                             </p>
                                             <div class="bg-[#fff8e7] rounded-2xl p-4 text-center mb-6 border border-amber-200/60">
                                                 <div class="flex items-baseline justify-center gap-1">
-                                                    <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b]">
-                                                        ₹{{ number_format($mPrice) }}
+                                                    <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b] membership-card-price">
+                                                        ₹{{ number_format($primaryPrice['amount']) }}
                                                     </span>
-                                                    <span class="text-xs font-semibold text-gray-500">/ month</span>
+                                                    <span class="text-xs font-semibold text-gray-500 membership-card-period">/ {{ $primaryPrice['period'] }}</span>
                                                 </div>
                                                 @if($yPrice > 0)
                                                     <p class="text-xs font-bold text-emerald-600 mt-1">
                                                         Yearly: ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})
+                                                    </p>
+                                                @endif
+                                                @if(count($daysOptions) > 0)
+                                                    <p class="text-[11px] font-semibold text-amber-800 mt-1">
+                                                        Days Pass: {{ collect($daysOptions)->map(fn($d) => $d['label'] . ' (₹' . number_format($d['price'], 0) . ')')->implode(' • ') }}
                                                     </p>
                                                 @endif
                                             </div>
@@ -296,11 +304,12 @@
                                                     @csrf
                                                     <input type="hidden" name="plan" value="{{ $plan->slug }}">
                                                     <div class="mb-3">
-                                                        <select name="billing_cycle" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-amber-500 shadow-2xs">
-                                                            <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                            @if($yPrice > 0)
-                                                                <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                            @endif
+                                                        <select name="billing_cycle" onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-amber-500 shadow-2xs">
+                                                            @foreach($availableCycles as $cyc)
+                                                                <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                                    {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                                </option>
+                                                            @endforeach
                                                         </select>
                                                     </div>
                                                     <button type="submit" class="w-full py-3 rounded-full bg-gradient-to-r from-[#d97706] via-[#eab308] to-[#ca8a04] hover:from-[#b45309] hover:to-[#a16207] text-gray-900 font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -310,11 +319,12 @@
                                                 </form>
                                             @else
                                                 <div class="mb-3">
-                                                    <select class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-amber-500 shadow-2xs">
-                                                        <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                        @if($yPrice > 0)
-                                                            <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                        @endif
+                                                    <select onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-amber-500 shadow-2xs">
+                                                        @foreach($availableCycles as $cyc)
+                                                            <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                                {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                            </option>
+                                                        @endforeach
                                                     </select>
                                                 </div>
                                                 <a href="{{ route('register') }}" class="w-full py-3 rounded-full bg-gradient-to-r from-[#d97706] via-[#eab308] to-[#ca8a04] hover:from-[#b45309] hover:to-[#a16207] text-gray-900 font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -344,14 +354,19 @@
                                         </p>
                                         <div class="bg-[#f4f5f7] rounded-2xl p-4 text-center mb-6 border border-gray-100">
                                             <div class="flex items-baseline justify-center gap-1">
-                                                <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b]">
-                                                    ₹{{ number_format($mPrice) }}
+                                                <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b] membership-card-price">
+                                                    ₹{{ number_format($primaryPrice['amount']) }}
                                                 </span>
-                                                <span class="text-xs font-semibold text-gray-500">/ month</span>
+                                                <span class="text-xs font-semibold text-gray-500 membership-card-period">/ {{ $primaryPrice['period'] }}</span>
                                             </div>
                                             @if($yPrice > 0)
                                                 <p class="text-xs font-bold text-emerald-600 mt-1">
                                                     Yearly: ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})
+                                                </p>
+                                            @endif
+                                            @if(count($daysOptions) > 0)
+                                                <p class="text-[11px] font-semibold text-[#801b2b] mt-1">
+                                                    Days Pass: {{ collect($daysOptions)->map(fn($d) => $d['label'] . ' (₹' . number_format($d['price'], 0) . ')')->implode(' • ') }}
                                                 </p>
                                             @endif
                                         </div>
@@ -378,11 +393,12 @@
                                                 @csrf
                                                 <input type="hidden" name="plan" value="{{ $plan->slug }}">
                                                 <div class="mb-3">
-                                                    <select name="billing_cycle" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
-                                                        <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                        @if($yPrice > 0)
-                                                            <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                        @endif
+                                                    <select name="billing_cycle" onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
+                                                        @foreach($availableCycles as $cyc)
+                                                            <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                                {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                            </option>
+                                                        @endforeach
                                                     </select>
                                                 </div>
                                                 <button type="submit" class="w-full py-3 rounded-full bg-[#801b2b] hover:bg-[#661320] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -392,11 +408,12 @@
                                             </form>
                                         @else
                                             <div class="mb-3">
-                                                <select class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
-                                                    <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                    @if($yPrice > 0)
-                                                        <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                    @endif
+                                                <select onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
+                                                    @foreach($availableCycles as $cyc)
+                                                        <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                            {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                        </option>
+                                                    @endforeach
                                                 </select>
                                             </div>
                                             <a href="{{ route('register') }}" class="w-full py-3 rounded-full bg-[#801b2b] hover:bg-[#661320] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -425,14 +442,19 @@
                                         </p>
                                         <div class="bg-[#f4f5f7] rounded-2xl p-4 text-center mb-6 border border-gray-100">
                                             <div class="flex items-baseline justify-center gap-1">
-                                                <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b]">
-                                                    ₹{{ number_format($mPrice) }}
+                                                <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801b2b] membership-card-price">
+                                                    ₹{{ number_format($primaryPrice['amount']) }}
                                                 </span>
-                                                <span class="text-xs font-semibold text-gray-500">/ month</span>
+                                                <span class="text-xs font-semibold text-gray-500 membership-card-period">/ {{ $primaryPrice['period'] }}</span>
                                             </div>
                                             @if($yPrice > 0)
                                                 <p class="text-xs font-bold text-emerald-600 mt-1">
                                                     Yearly: ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})
+                                                </p>
+                                            @endif
+                                            @if(count($daysOptions) > 0)
+                                                <p class="text-[11px] font-semibold text-[#801b2b] mt-1">
+                                                    Days Pass: {{ collect($daysOptions)->map(fn($d) => $d['label'] . ' (₹' . number_format($d['price'], 0) . ')')->implode(' • ') }}
                                                 </p>
                                             @endif
                                         </div>
@@ -459,11 +481,12 @@
                                                 @csrf
                                                 <input type="hidden" name="plan" value="{{ $plan->slug }}">
                                                 <div class="mb-3">
-                                                    <select name="billing_cycle" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
-                                                        <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                        @if($yPrice > 0)
-                                                            <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                        @endif
+                                                    <select name="billing_cycle" onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
+                                                        @foreach($availableCycles as $cyc)
+                                                            <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                                {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                            </option>
+                                                        @endforeach
                                                     </select>
                                                 </div>
                                                 <button type="submit" class="w-full py-3 rounded-full bg-[#801b2b] hover:bg-[#661320] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -473,11 +496,12 @@
                                             </form>
                                         @else
                                             <div class="mb-3">
-                                                <select class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
-                                                    <option value="monthly">Monthly — ₹{{ number_format($mPrice) }}</option>
-                                                    @if($yPrice > 0)
-                                                        <option value="yearly">Yearly — ₹{{ number_format($yPrice) }} (Save {{ $ySavings }})</option>
-                                                    @endif
+                                                <select onchange="updateMembershipCardPrice(this)" class="w-full bg-white border border-gray-300 rounded-xl px-3 py-2 text-xs font-semibold text-gray-800 focus:outline-none focus:border-[#801b2b] shadow-2xs">
+                                                    @foreach($availableCycles as $cyc)
+                                                        <option value="{{ $cyc['cycle'] }}" data-amount="{{ $cyc['amount'] }}" data-period="{{ $cyc['short_period'] }}">
+                                                            {{ $cyc['label'] }} — ₹{{ number_format($cyc['amount']) }}
+                                                        </option>
+                                                    @endforeach
                                                 </select>
                                             </div>
                                             <a href="{{ route('register') }}" class="w-full py-3 rounded-full bg-[#801b2b] hover:bg-[#661320] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2">
@@ -666,6 +690,19 @@
             prevBtn.style.display = 'flex';
             nextBtn.style.display = 'flex';
         }
+    }
+
+    function updateMembershipCardPrice(selectEl) {
+        const opt = selectEl.options[selectEl.selectedIndex];
+        if (!opt) return;
+        const slide = selectEl.closest('.swiper-slide');
+        if (!slide) return;
+        const priceEl = slide.querySelector('.membership-card-price');
+        const periodEl = slide.querySelector('.membership-card-period');
+        const amount = parseFloat(opt.getAttribute('data-amount')) || 0;
+        const period = opt.getAttribute('data-period') || 'month';
+        if (priceEl) priceEl.textContent = '₹' + amount.toLocaleString();
+        if (periodEl) periodEl.textContent = '/ ' + period;
     }
 
     if (document.readyState === 'loading') {

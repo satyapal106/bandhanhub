@@ -60,5 +60,9 @@ class Profile extends Model
     public function updateCompletion(): void
     {
         $this->update(['profile_completion' => $this->calculateCompletion()]);
+
+        if ($this->user) {
+            app(\App\Services\ReferralService::class)->evaluateTriggersForUser($this->user, 'profile_updated');
+        }
     }
 }

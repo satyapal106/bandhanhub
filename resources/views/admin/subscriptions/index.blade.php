@@ -159,7 +159,7 @@
                                     $planName = $sub->subscriptionPlan ? $sub->subscriptionPlan->name : $sub->plan;
                                 @endphp
                                 <div class="font-bold uppercase" style="color: {{ $planColor }}">{{ $planName }}</div>
-                                <div class="text-xs text-gray-500 capitalize">{{ str_replace('_', ' ', $sub->billing_cycle) }} • ₹{{ number_format($sub->amount) }}</div>
+                                <div class="text-xs text-gray-500 capitalize">{{ \App\Models\Plan::formatBillingCycle($sub->billing_cycle, $sub->duration_days) }} • ₹{{ number_format($sub->amount) }}</div>
                                 @if(!empty($sub->payment_method))
                                     <div class="mt-1">
                                         <span class="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200" title="{{ $sub->bank_name ? 'Bank: ' . $sub->bank_name : '' }}">
@@ -251,14 +251,21 @@
                 </div>
                 <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-1">Billing Cycle</label>
-                    <select name="billing_cycle" required class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-maroon focus:ring-1 focus:ring-maroon">
-                        <option value="monthly">Monthly</option>
-                        <option value="quarterly">Quarterly</option>
-                        <option value="half_yearly">Half Yearly</option>
-                        <option value="yearly">Yearly</option>
+                    <select name="billing_cycle" id="assignBillingCycle" onchange="toggleAssignCustomDays(this.value)" required class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-maroon focus:ring-1 focus:ring-maroon">
+                        <option value="monthly">Monthly (30 Days)</option>
+                        <option value="quarterly">Quarterly (90 Days)</option>
+                        <option value="half_yearly">Half Yearly (180 Days)</option>
+                        <option value="yearly">Yearly (365 Days)</option>
                         <option value="lifetime">Lifetime</option>
+                        <option value="days_7">7 Days</option>
+                        <option value="days_2">2 Days</option>
+                        <option value="custom_days">Custom Days...</option>
                     </select>
                 </div>
+            </div>
+            <div id="assignCustomDaysWrapper" class="hidden">
+                <label class="block text-sm font-semibold text-gray-700 mb-1">Custom Duration (Days)</label>
+                <input type="number" name="custom_days" id="assignCustomDaysInput" min="1" max="3650" placeholder="e.g. 7 or 2" class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:border-maroon focus:ring-1 focus:ring-maroon">
             </div>
             <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Amount Paid (₹)</label>
@@ -276,6 +283,20 @@
 
 @section('scripts')
 <script>
+    function toggleAssignCustomDays(val) {
+        var wrapper = document.getElementById('assignCustomDaysWrapper');
+        var input = document.getElementById('assignCustomDaysInput');
+        if (!wrapper || !input) return;
+        if (val === 'custom_days') {
+            wrapper.classList.remove('hidden');
+            input.required = true;
+        } else {
+            wrapper.classList.add('hidden');
+            input.required = false;
+            input.value = '';
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function() {
         // Revenue Chart
         const revCtx = document.getElementById('revenueChart').getContext('2d');

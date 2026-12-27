@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\V1\MatchController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PaymentApiController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Controllers\Api\V1\ReferralController;
 use App\Http\Controllers\Api\V1\ReligionController;
 use App\Http\Controllers\Api\V1\SubscriptionController;
 use App\Http\Controllers\Api\V1\SuccessStoryController;
@@ -86,6 +87,11 @@ Route::prefix('v1')->group(function () {
     // ─── Public Membership Plans (No API key required) ───
     Route::get('/plans', [SubscriptionController::class, 'plans']);
     Route::get('/plans/{plan}', [SubscriptionController::class, 'showPlan']);
+
+    // ─── Public Referral Program & Code Validation ───
+    Route::get('/referrals/program', [ReferralController::class, 'program']);
+    Route::get('/referrals/validate/{code}', [ReferralController::class, 'validateCode']);
+    Route::post('/referrals/validate', [ReferralController::class, 'validateCode']);
 
     // ─── Protected Public Master Data, Religion & Community Routes (Requires X-API-KEY header) ───
     Route::middleware('api.key')->group(function () {
@@ -286,6 +292,11 @@ Route::prefix('v1')->group(function () {
             Route::post('/paytm/verify',     [PaymentApiController::class, 'verifyPaytmPayment']);
         });
         Route::post('/plans/paytm/initiate', [PaymentApiController::class, 'initiatePaytm']);
+
+        // ─── Referrals (Invite Friends & 2-Days Free Trial) ───
+        Route::get('/referrals',         [ReferralController::class, 'index']);
+        Route::get('/referral/summary',  [ReferralController::class, 'index']);
+        Route::post('/referrals/apply',  [ReferralController::class, 'apply']);
 
         // Support Tickets & Helpdesk
         Route::get('/support-tickets', [SupportTicketController::class, 'index']);

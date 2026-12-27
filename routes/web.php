@@ -23,6 +23,7 @@ use App\Http\Controllers\Admin\AdminUserController;
 use App\Http\Controllers\Admin\AdminStoryController;
 use App\Http\Controllers\Admin\AdminPlanController;
 use App\Http\Controllers\Admin\AdminCouponController;
+use App\Http\Controllers\Admin\AdminReferralController;
 use App\Http\Controllers\Admin\AdminSubscriptionController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\CountryController;
@@ -63,6 +64,9 @@ use App\Http\Controllers\WebhookController;
 
 // ─── Payment Webhook & Callback Endpoints ─────────────────────────────────
 Route::post('/webhook/razorpay', [WebhookController::class, 'handleRazorpay'])->name('webhook.razorpay');
+
+// ─── Public Referral Invite Landing Link ──────────────────────────────────
+Route::get('/r/{code}', [AuthController::class, 'referralLanding'])->name('referral.landing');
 Route::match(['get', 'post'], '/subscription/paytm/callback', [SubscriptionController::class, 'paytmCallback'])->name('subscription.paytm.callback');
 Route::match(['get', 'post'], '/subscription/paytm/status/{orderId?}', [SubscriptionController::class, 'checkPaytmStatus'])->name('subscription.paytm.status');
 Route::match(['get', 'post'], '/subscription/razorpay/status/{orderId?}', [SubscriptionController::class, 'checkRazorpayStatus'])->name('subscription.razorpay.status');
@@ -376,6 +380,15 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin'])->group(fun
         Route::put('/{coupon}', [AdminCouponController::class, 'update'])->name('update');
         Route::delete('/{coupon}', [AdminCouponController::class, 'destroy'])->name('destroy');
         Route::patch('/{coupon}/toggle', [AdminCouponController::class, 'toggleActive'])->name('toggle');
+    });
+
+    // Referrals & 2-Day Free Trial Rewards
+    Route::prefix('referrals')->name('referrals.')->group(function () {
+        Route::get('/', [AdminReferralController::class, 'index'])->name('index');
+        Route::post('/', [AdminReferralController::class, 'store'])->name('store');
+        Route::post('/settings', [AdminReferralController::class, 'updateSettings'])->name('settings.update');
+        Route::post('/{referral}/approve', [AdminReferralController::class, 'approve'])->name('approve');
+        Route::post('/{referral}/reject', [AdminReferralController::class, 'reject'])->name('reject');
     });
 
     // Reports & Analytics

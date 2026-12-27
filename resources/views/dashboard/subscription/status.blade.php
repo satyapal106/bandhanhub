@@ -340,7 +340,7 @@
                                 </td>
                                 <td class="py-3.5 px-4">
                                     <span class="font-bold text-darkgray">{{ $order->plan_name ?? (optional($order->subscriptionPlan)->name ?? ucfirst($order->plan)) }}</span>
-                                    <span class="text-[10px] text-gray-400 block capitalize">{{ $order->billing_cycle }}</span>
+                                    <span class="text-[10px] text-gray-400 block capitalize">{{ \App\Models\Plan::formatBillingCycle($order->billing_cycle, $order->duration_days) }}</span>
                                 </td>
                                 <td class="py-3.5 px-4 font-bold text-darkgray">
                                     ₹{{ number_format((float) $order->amount, 2) }}

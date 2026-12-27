@@ -96,10 +96,19 @@ class AdminSubscriptionController extends Controller
     public function activate(int $id)
     {
         $sub = Subscription::with('subscriptionPlan')->findOrFail($id);
-        $days = $sub->billing_cycle === 'yearly' ? 365 : ($sub->billing_cycle === 'quarterly' ? 90 : ($sub->billing_cycle === 'half_yearly' ? 180 : 30));
-        
         $plan = $sub->subscriptionPlan ?? Plan::where('slug', $sub->plan)->first();
-        
+
+        $days = (int) ($sub->duration_days ?? 0);
+        if ($days <= 0) {
+            if ($plan && ($resolved = $plan->resolveBillingOption($sub->billing_cycle))) {
+                $days = $resolved['duration_days'];
+            } elseif (preg_match('/^days_(\d+)$/', (string) $sub->billing_cycle, $m)) {
+                $days = (int) $m[1];
+            } else {
+                $days = Plan::STANDARD_CYCLE_DAYS[$sub->billing_cycle] ?? 30;
+            }
+        }
+
         $sub->update([
             'status'     => 'active',
             'payment_status' => 'paid',
@@ -112,7 +121,7 @@ class AdminSubscriptionController extends Controller
             'features_snapshot' => $plan ? $plan->features : null,
         ]);
         
-        if($sub->subscriptionPlan && $sub->subscriptionPlan->monthly_price > 0) {
+        if ($plan && !$plan->isFreePlan()) {
             $sub->user->profile()->update(['is_premium' => true]);
         }
         
@@ -181,10 +190,11 @@ class AdminSubscriptionController extends Controller
     public function assign(Request $request)
     {
         $request->validate([
-            'user_id' => 'required|exists:users,id',
-            'plan_id' => 'required|exists:plans,id',
-            'billing_cycle' => 'required|in:monthly,quarterly,half_yearly,yearly,lifetime',
-            'amount' => 'required|numeric|min:0'
+            'user_id'       => 'required|exists:users,id',
+            'plan_id'       => 'required|exists:plans,id',
+            'billing_cycle' => ['required', 'string', 'regex:/^(monthly|quarterly|half_yearly|yearly|lifetime|custom_days|days_[1-9]\d*)$/'],
+            'custom_days'   => 'required_if:billing_cycle,custom_days|nullable|integer|min:1|max:3650',
+            'amount'        => 'required|numeric|min:0'
         ]);
         
         $user = User::findOrFail($request->user_id);
@@ -193,11 +203,19 @@ class AdminSubscriptionController extends Controller
         // Deactivate old active subscriptions
         Subscription::where('user_id', $user->id)->whereIn('status', ['active', 'trial'])->update(['status' => 'expired', 'auto_renew' => false]);
         
-        $days = 30;
-        if ($request->billing_cycle === 'yearly') $days = 365;
-        if ($request->billing_cycle === 'half_yearly') $days = 180;
-        if ($request->billing_cycle === 'quarterly') $days = 90;
-        if ($request->billing_cycle === 'lifetime') $days = 36500; // 100 years
+        $billingCycle = $request->billing_cycle;
+        if ($billingCycle === 'custom_days') {
+            $days = (int) $request->custom_days;
+            $billingCycle = 'days_' . $days;
+        } elseif ($resolved = $plan->resolveBillingOption($billingCycle)) {
+            $days = $resolved['duration_days'];
+        } elseif (preg_match('/^days_(\d+)$/', $billingCycle, $m)) {
+            $days = (int) $m[1];
+        } else {
+            $days = Plan::STANDARD_CYCLE_DAYS[$billingCycle] ?? 30;
+        }
+
+        $isPaidPlan = !$plan->isFreePlan() || (float) $request->amount > 0;
         
         $sub = Subscription::create([
             'user_id' => $user->id,
@@ -207,10 +225,10 @@ class AdminSubscriptionController extends Controller
             'plan' => $plan->slug, // legacy string
             'amount' => $request->amount,
             'currency' => 'INR',
-            'billing_cycle' => $request->billing_cycle,
+            'billing_cycle' => $billingCycle,
             'duration_days' => $days,
             'features_snapshot' => $plan->features,
-            'status' => $plan->monthly_price > 0 ? 'active' : 'trial',
+            'status' => $isPaidPlan ? 'active' : 'trial',
             'payment_status' => $request->amount > 0 ? 'paid' : 'pending',
             'starts_at' => now(),
             'expires_at' => now()->addDays($days),
@@ -220,7 +238,7 @@ class AdminSubscriptionController extends Controller
             'gateway_order_id' => 'MANUAL_'.time()
         ]);
         
-        if ($request->amount > 0 || $plan->monthly_price > 0) {
+        if ($request->amount > 0 || !$plan->isFreePlan()) {
             \App\Models\SubscriptionPayment::create([
                 'subscription_id' => $sub->id,
                 'price_paid' => $request->amount,
@@ -236,7 +254,7 @@ class AdminSubscriptionController extends Controller
             ]);
         }
         
-        if($plan->monthly_price > 0) {
+        if ($isPaidPlan) {
             $user->profile()->update(['is_premium' => true]);
         }
         

@@ -66,6 +66,7 @@ class AdminPlanController extends Controller implements HasMiddleware
         }
 
         $oldPrices = $plan->only(\App\Services\PlanNotificationService::PRICE_FIELDS);
+        $oldDaysPricing = $plan->getDaysOptions();
 
         $plan->update($data);
         
@@ -74,8 +75,8 @@ class AdminPlanController extends Controller implements HasMiddleware
             ->log('Updated membership plan: ' . $plan->name);
 
         $freshPlan = $plan->fresh();
-        $priceChange = \App\Services\PlanNotificationService::findPrimaryPriceChange($freshPlan, $oldPrices);
-        \App\Services\PlanNotificationService::dispatchForPriceChange($freshPlan, $oldPrices);
+        $priceChange = \App\Services\PlanNotificationService::findPrimaryPriceChange($freshPlan, $oldPrices, $oldDaysPricing);
+        \App\Services\PlanNotificationService::dispatchForPriceChange($freshPlan, $oldPrices, $oldDaysPricing);
 
         $successMsg = ($priceChange && $freshPlan->is_active && $freshPlan->is_visible)
             ? 'Plan updated successfully. Offer notifications are being dispatched to non-subscribed users.'
@@ -140,7 +141,22 @@ class AdminPlanController extends Controller implements HasMiddleware
 
     private function validatePlan(Request $request, $id = null)
     {
-        return $request->validate([
+        // Strip completely blank days_pricing rows before validation
+        $rawDays = $request->input('days_pricing', []);
+        if (is_array($rawDays)) {
+            $filteredDays = array_values(array_filter($rawDays, function ($row) {
+                if (!is_array($row)) {
+                    return false;
+                }
+                $days = trim((string) ($row['days'] ?? ''));
+                $price = trim((string) ($row['price'] ?? ''));
+                $label = trim((string) ($row['label'] ?? ''));
+                return $days !== '' || $price !== '' || $label !== '';
+            }));
+            $request->merge(['days_pricing' => $filteredDays]);
+        }
+
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'short_description' => 'nullable|string|max:255',
             'description' => 'nullable|string',
@@ -149,6 +165,10 @@ class AdminPlanController extends Controller implements HasMiddleware
             'half_yearly_price' => 'nullable|numeric|min:0',
             'yearly_price' => 'nullable|numeric|min:0',
             'lifetime_price' => 'nullable|numeric|min:0',
+            'days_pricing' => 'nullable|array',
+            'days_pricing.*.days' => 'required|integer|min:1|max:3650|distinct',
+            'days_pricing.*.price' => 'required|numeric|min:0',
+            'days_pricing.*.label' => 'nullable|string|max:100',
             'joining_fee' => 'nullable|numeric|min:0',
             'renewal_price' => 'nullable|numeric|min:0',
             'trial_days' => 'required|integer|min:0',
@@ -161,6 +181,34 @@ class AdminPlanController extends Controller implements HasMiddleware
             'is_active' => 'boolean',
             'is_visible' => 'boolean',
             'features' => 'nullable|array',
+        ], [
+            'days_pricing.*.days.required' => 'Please enter the number of days for each days-wise pricing row.',
+            'days_pricing.*.days.integer'  => 'Duration days must be a whole number.',
+            'days_pricing.*.days.min'      => 'Duration days must be at least 1 day.',
+            'days_pricing.*.days.max'      => 'Duration days cannot exceed 3650 days.',
+            'days_pricing.*.days.distinct' => 'Duplicate duration days are not allowed in Days-Wise pricing.',
+            'days_pricing.*.price.required' => 'Please enter a price for each days-wise pricing row.',
+            'days_pricing.*.price.numeric'  => 'Days-wise price must be a valid number.',
+            'days_pricing.*.price.min'      => 'Days-wise price cannot be negative.',
         ]);
+
+        // Normalize and sort days_pricing by days ascending
+        $daysRows = $validated['days_pricing'] ?? [];
+        if (!empty($daysRows)) {
+            usort($daysRows, fn ($a, $b) => ((int) $a['days']) <=> ((int) $b['days']));
+            $validated['days_pricing'] = array_map(function ($row) {
+                $days = (int) $row['days'];
+                $label = trim((string) ($row['label'] ?? ''));
+                return [
+                    'days'  => $days,
+                    'price' => round((float) $row['price'], 2),
+                    'label' => $label !== '' ? $label : ($days . ' ' . ($days === 1 ? 'Day' : 'Days')),
+                ];
+            }, $daysRows);
+        } else {
+            $validated['days_pricing'] = null;
+        }
+
+        return $validated;
     }
 }

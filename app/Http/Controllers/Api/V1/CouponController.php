@@ -54,7 +54,7 @@ class CouponController extends Controller
             'plan_id'       => 'nullable',
             'plan'          => 'nullable|string',
             'amount'        => 'nullable|numeric|min:0',
-            'billing_cycle' => 'nullable|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['nullable', 'string', Plan::billingCycleValidationRule()],
         ]);
 
         if ($validator->fails()) {
@@ -127,9 +127,8 @@ class CouponController extends Controller
         if ($planParam) {
             $plan = Plan::where('id', $planParam)->orWhere('slug', $planParam)->first();
             if ($plan && $amount <= 0) {
-                $cycle = $request->input('billing_cycle', 'monthly');
-                $priceAttr = $cycle . '_price';
-                $amount = (float) ($plan->$priceAttr ?? $plan->monthly_price ?? 0);
+                $resolved = $plan->resolveBillingOption($request->input('billing_cycle'));
+                $amount = $resolved ? $resolved['amount'] : (float) ($plan->monthly_price ?? 0);
             }
         }
 

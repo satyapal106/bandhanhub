@@ -24,8 +24,11 @@
                     <th class="p-4 font-bold text-gray-700 w-1/4">Features</th>
                     @foreach($plans as $plan)
                         <th class="p-4 text-center border-l border-gray-200 min-w-[150px]">
+                            @php $primary = $plan->getPrimaryDisplayPrice(); @endphp
                             <div class="font-bold text-lg mb-1" style="color: {{ $plan->color }}">{{ $plan->name }}</div>
-                            <div class="text-xs text-gray-500 mb-2">₹{{ number_format($plan->monthly_price, 0) }}/mo</div>
+                            <div class="text-xs text-gray-500 mb-2">
+                                {{ $plan->isFreePlan() ? 'Free' : '₹' . number_format($primary['amount'], 0) . '/' . $primary['period'] }}
+                            </div>
                             <a href="{{ route('admin.plans.edit', $plan->id) }}" class="text-xs text-maroon hover:underline">Edit</a>
                         </th>
                     @endforeach

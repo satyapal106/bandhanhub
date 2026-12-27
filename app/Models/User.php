@@ -16,7 +16,8 @@ class User extends Authenticatable
     use HasApiTokens, HasFactory, Notifiable, HasRoles, SoftDeletes;
 
     protected $fillable = [
-        'public_id', 'name', 'email', 'password', 'phone', 'active_phone', 'role', 'gender',
+        'public_id', 'referral_code', 'referred_by_user_id', 'referred_by_code',
+        'name', 'email', 'password', 'phone', 'active_phone', 'role', 'gender',
         'is_active', 'status', 'registration_step', 'registration_completed_at',
         'deactivated_at', 'deactivation_reason', 'deletion_requested_at',
         'deletion_reason', 'deleted_phone_hash', 'suspended_at',
@@ -38,6 +39,9 @@ class User extends Authenticatable
         static::creating(function ($user) {
             if (empty($user->public_id)) {
                 $user->public_id = \Illuminate\Support\Str::random(12);
+            }
+            if (empty($user->referral_code)) {
+                $user->referral_code = static::generateUniqueReferralCode();
             }
         });
 
@@ -285,6 +289,35 @@ class User extends Authenticatable
     public function isPremium(): bool
     {
         return $this->hasActiveSubscription();
+    }
+
+    public static function generateUniqueReferralCode(): string
+    {
+        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        do {
+            $suffix = '';
+            for ($i = 0; $i < 6; $i++) {
+                $suffix .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+            }
+            $code = 'BH' . $suffix;
+        } while (static::withTrashed()->where('referral_code', $code)->exists());
+
+        return $code;
+    }
+
+    public function referredBy()
+    {
+        return $this->belongsTo(User::class, 'referred_by_user_id')->withTrashed();
+    }
+
+    public function referralsMade()
+    {
+        return $this->hasMany(Referral::class, 'referrer_id');
+    }
+
+    public function referralReceived()
+    {
+        return $this->hasOne(Referral::class, 'referred_user_id');
     }
 
     public function scopeByActivePhone($query, string $rawPhone)

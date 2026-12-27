@@ -132,7 +132,7 @@ class PaymentApiController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'required|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['required', 'string', Plan::billingCycleValidationRule()],
             'callback_url'  => 'nullable|url',
         ]);
 
@@ -150,27 +150,17 @@ class PaymentApiController extends Controller
             ], 422);
         }
 
-        $cycle     = $request->billing_cycle;
-        $priceAttr = $cycle . '_price';
-        $amount    = (float) ($plan->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($plan->monthly_price ?? 0);
-        }
-
-        if ($amount <= 0) {
+        $resolved = $plan->resolveBillingOption($request->billing_cycle);
+        if (!$resolved || $resolved['amount'] <= 0) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Selected plan does not require payment.',
             ], 422);
         }
 
-        $days = match ($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30,
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         $orderId     = 'PAYTM_API_' . $authUser->id . '_' . time() . '_' . strtoupper(Str::random(4));
         $custId      = 'CUST_' . str_pad($authUser->id, 5, '0', STR_PAD_LEFT);
@@ -508,7 +498,7 @@ class PaymentApiController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'required|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['required', 'string', Plan::billingCycleValidationRule()],
         ]);
 
         /** @var User $authUser */
@@ -525,27 +515,17 @@ class PaymentApiController extends Controller
             ], 422);
         }
 
-        $cycle     = $request->billing_cycle;
-        $priceAttr = $cycle . '_price';
-        $amount    = (float) ($plan->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($plan->monthly_price ?? 0);
-        }
-
-        if ($amount <= 0) {
+        $resolved = $plan->resolveBillingOption($request->billing_cycle);
+        if (!$resolved || $resolved['amount'] <= 0) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Invalid plan amount for selected billing cycle.',
             ], 422);
         }
 
-        $days = match ($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30,
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         if (!$this->razorpayService->isConfigured()) {
             return response()->json([
@@ -1034,6 +1014,8 @@ class PaymentApiController extends Controller
                 'yearly'      => (float)($plan->yearly_price ?? 0),
                 'lifetime'    => (float)($plan->lifetime_price ?? 0),
             ],
+            'days_pricing'      => $plan->getDaysOptions(),
+            'available_cycles'  => $plan->getAvailableCycles(),
             'features'          => $plan->features ?? [],
             'short_description' => $plan->short_description ?? '',
             'description'       => $plan->description ?? '',

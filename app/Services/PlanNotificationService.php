@@ -108,19 +108,25 @@ class PlanNotificationService
             }
         }
 
+        foreach ($plan->getDaysOptions() as $opt) {
+            if ($opt['price'] > 0) {
+                $positive[] = $opt['price'];
+            }
+        }
+
         return empty($positive) ? 0.0 : min($positive);
     }
 
     /**
      * Dispatch notification to Free / Non-Subscribed users whenever an active visible plan's pricing is updated.
      */
-    public static function dispatchForPriceChange(Plan $plan, array $oldPrices): void
+    public static function dispatchForPriceChange(Plan $plan, array $oldPrices, array $oldDaysPricing = []): void
     {
         if (!$plan->is_active || !$plan->is_visible) {
             return;
         }
 
-        $change = self::findPrimaryPriceChange($plan, $oldPrices);
+        $change = self::findPrimaryPriceChange($plan, $oldPrices, $oldDaysPricing);
         if (!$change) {
             return;
         }
@@ -146,14 +152,19 @@ class PlanNotificationService
             return 0;
         }
 
-        $periodLabel = match ($field) {
-            'monthly_price'     => '1 month',
-            'quarterly_price'   => '3 months',
-            'half_yearly_price' => '6 months',
-            'yearly_price'      => '1 year',
-            'lifetime_price'    => 'lifetime',
-            default             => '1 month',
-        };
+        if (preg_match('/^days_(\d+)$/', $field, $matches)) {
+            $d = (int) $matches[1];
+            $periodLabel = $d . ' ' . ($d === 1 ? 'day' : 'days');
+        } else {
+            $periodLabel = match ($field) {
+                'monthly_price'     => '1 month',
+                'quarterly_price'   => '3 months',
+                'half_yearly_price' => '6 months',
+                'yearly_price'      => '1 year',
+                'lifetime_price'    => 'lifetime',
+                default             => '1 month',
+            };
+        }
 
         $formattedNew = number_format($newPrice, 0);
         $formattedOld = number_format($oldPrice, 0);
@@ -190,13 +201,28 @@ class PlanNotificationService
         return null;
     }
 
-    public static function findPrimaryPriceChange(Plan $plan, array $oldPrices): ?array
+    public static function findPrimaryPriceChange(Plan $plan, array $oldPrices, array $oldDaysPricing = []): ?array
     {
         foreach (self::PRICE_FIELDS as $field) {
             $oldVal = (float) ($oldPrices[$field] ?? 0);
             $newVal = (float) ($plan->{$field} ?? 0);
             if ($newVal > 0 && abs($newVal - $oldVal) > 0.001) {
                 return ['field' => $field, 'old' => $oldVal, 'new' => $newVal];
+            }
+        }
+
+        $oldDaysMap = [];
+        foreach ($oldDaysPricing as $item) {
+            if (isset($item['days'])) {
+                $oldDaysMap[(int) $item['days']] = (float) ($item['price'] ?? 0);
+            }
+        }
+
+        foreach ($plan->getDaysOptions() as $opt) {
+            $oldVal = $oldDaysMap[$opt['days']] ?? 0.0;
+            $newVal = $opt['price'];
+            if ($newVal > 0 && abs($newVal - $oldVal) > 0.001) {
+                return ['field' => $opt['cycle'], 'old' => $oldVal, 'new' => $newVal];
             }
         }
 

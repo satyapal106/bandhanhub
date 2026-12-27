@@ -23,7 +23,9 @@
     @forelse($plans as $plan)
         @php
             $themeColor = $plan->color ?: '#8d1329';
-            $isFree = strtolower($plan->slug) === 'free' || (float)$plan->monthly_price == 0;
+            $isFree = $plan->isFreePlan();
+            $primaryPrice = $plan->getPrimaryDisplayPrice();
+            $daysOptions = $plan->getDaysOptions();
         @endphp
         <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col relative transition-all hover:shadow-md {{ !$plan->is_active ? 'opacity-75' : '' }}">
             @if($plan->is_recommended)
@@ -99,19 +101,34 @@
                         <span class="text-3xl font-extrabold text-gray-900">Free</span>
                         <span class="text-xs text-gray-500 font-medium block">Basic Plan</span>
                     @else
-                        <span class="text-3xl font-extrabold text-gray-900">₹{{ number_format($plan->monthly_price, 0) }}</span>
-                        <span class="text-xs text-gray-500 font-medium">/ month</span>
+                        <span class="text-3xl font-extrabold text-gray-900">₹{{ number_format($primaryPrice['amount'], 0) }}</span>
+                        <span class="text-xs text-gray-500 font-medium">/ {{ $primaryPrice['period'] }}</span>
                     @endif
                 </div>
 
                 <!-- Secondary Pricing Tiers -->
-                @if(!$isFree && ($plan->quarterly_price > 0 || $plan->yearly_price > 0))
+                @if(!$isFree && ($plan->quarterly_price > 0 || $plan->half_yearly_price > 0 || $plan->yearly_price > 0 || $plan->lifetime_price > 0 || count($daysOptions) > 0))
                     <div class="mt-2 text-[11px] text-gray-500 font-medium space-y-0.5">
+                        @if(count($daysOptions) > 0)
+                            <div class="flex flex-wrap justify-center gap-1 mb-1">
+                                @foreach($daysOptions as $dOpt)
+                                    <span class="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-full text-[10px] font-bold">
+                                        {{ $dOpt['label'] }}: ₹{{ number_format($dOpt['price'], 0) }}
+                                    </span>
+                                @endforeach
+                            </div>
+                        @endif
                         @if($plan->quarterly_price > 0)
                             <div>Quarterly: <span class="font-bold text-gray-800">₹{{ number_format($plan->quarterly_price, 0) }}</span></div>
                         @endif
+                        @if($plan->half_yearly_price > 0)
+                            <div>Half-Yearly: <span class="font-bold text-gray-800">₹{{ number_format($plan->half_yearly_price, 0) }}</span></div>
+                        @endif
                         @if($plan->yearly_price > 0)
                             <div>Yearly: <span class="font-bold text-emerald-600">₹{{ number_format($plan->yearly_price, 0) }}</span></div>
+                        @endif
+                        @if($plan->lifetime_price > 0)
+                            <div>Lifetime: <span class="font-bold text-purple-600">₹{{ number_format($plan->lifetime_price, 0) }}</span></div>
                         @endif
                     </div>
                 @endif

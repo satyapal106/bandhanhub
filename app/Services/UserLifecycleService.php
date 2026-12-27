@@ -85,6 +85,8 @@ class UserLifecycleService
 
             $this->logActivity($user, $actor, 'approve_and_verify', $oldStatus, 'active', 'Profile verified and account activated');
         });
+
+        app(ReferralService::class)->evaluateTriggersForUser($user->fresh(), 'admin_verified');
     }
 
     /**

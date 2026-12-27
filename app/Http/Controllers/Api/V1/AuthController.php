@@ -76,6 +76,10 @@ class AuthController extends Controller
             'phone'                 => ['required', 'string', 'max:15', Rule::unique('users', 'active_phone')],
             'gender'                => 'required|in:male,female',
             'device_name'           => 'nullable|string|max:100',
+            'referral_code'         => 'nullable|string|max:20',
+            'ref_code'              => 'nullable|string|max:20',
+            'device_fingerprint'    => 'nullable|string|max:128',
+            'device_id'             => 'nullable|string|max:128',
             'photo'                 => 'nullable|image|mimes:jpeg,jpg,png,webp|max:5120',
 
             // Step 1: Basic Information
@@ -171,6 +175,15 @@ class AuthController extends Controller
                 'status'  => false,
                 'message' => 'Validation Error',
                 'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
             ], 422);
         }
 
@@ -316,6 +329,15 @@ class AuthController extends Controller
                 return $user;
             });
 
+            if ($rawReferralCode !== '') {
+                app(\App\Services\ReferralService::class)->registerReferral($user, $rawReferralCode, [
+                    'ip_address'         => $request->ip(),
+                    'device_fingerprint' => $request->input('device_fingerprint') ?? $request->input('device_id'),
+                    'source'             => 'api_registration',
+                ]);
+                $user->refresh();
+            }
+
             // Send Welcome Email (Passwordless, OTP based login)
             try {
                 \Illuminate\Support\Facades\Mail::to($user->email)->send(new \App\Mail\RegistrationWelcomeMail($user, null));
@@ -379,6 +401,15 @@ class AuthController extends Controller
                 'status'  => false,
                 'message' => 'Validation Error',
                 'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
             ], 422);
         }
 
@@ -464,6 +495,15 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
+            ], 422);
+        }
+
         $phoneInput = trim((string) ($request->input('phone') ?? $request->input('mobile') ?? $request->input('login')));
         $issued = $this->unifiedOtpAuthService->sendOtp(
             $phoneInput,
@@ -520,6 +560,15 @@ class AuthController extends Controller
                 'status'  => false,
                 'message' => 'Validation Error',
                 'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
             ], 422);
         }
 
@@ -603,6 +652,15 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
+            ], 422);
+        }
+
         $phoneInput = trim((string) ($request->input('phone') ?? $request->input('mobile')));
         $cleanPhone = $this->otpService->normalizePhone($phoneInput);
 
@@ -657,6 +715,15 @@ class AuthController extends Controller
                 'status'  => false,
                 'message' => 'Validation Error',
                 'errors'  => $validator->errors(),
+            ], 422);
+        }
+
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
             ], 422);
         }
 
@@ -808,6 +875,15 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $rawReferralCode = trim((string) ($request->input('referral_code') ?? $request->input('ref_code') ?? ''));
+        if ($rawReferralCode !== '' && !app(\App\Services\ReferralService::class)->resolveReferrerByCode($rawReferralCode)) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Invalid or inactive referral code.',
+                'errors'  => ['referral_code' => ['Invalid or inactive referral code.']],
+            ], 422);
+        }
+
         /** @var User $user */
         $user = $request->user();
 
@@ -841,6 +917,8 @@ class AuthController extends Controller
         $data = [
             'id'                      => $user->id,
             'public_id'               => $user->public_id,
+            'referral_code'           => $user->referral_code,
+            'referred_by_code'        => $user->referred_by_code,
             'profile_id'              => $user->profile_id,
             'name'                    => $user->name,
             'email'                   => $user->email,

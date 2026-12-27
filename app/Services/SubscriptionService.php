@@ -177,12 +177,19 @@ class SubscriptionService
         }
 
         return DB::transaction(function () use ($user, $planSlug, $billingCycle) {
-            $months = ['monthly' => 1, 'quarterly' => 3, 'yearly' => 12][$billingCycle] ?? 1;
-            $days = $months * 30;
-
             $planRecord = \App\Models\Plan::where('slug', $planSlug)->first();
-            $pricing = Subscription::planPricing();
-            $amount = $pricing[$planSlug][$billingCycle] ?? 0;
+            $resolved = $planRecord?->resolveBillingOption($billingCycle);
+
+            if ($resolved) {
+                $billingCycle = $resolved['cycle'];
+                $days = $resolved['duration_days'];
+                $amount = $resolved['amount'];
+            } else {
+                $months = ['monthly' => 1, 'quarterly' => 3, 'yearly' => 12, 'half_yearly' => 6, 'lifetime' => 1200][$billingCycle] ?? 1;
+                $days = $months * 30;
+                $pricing = Subscription::planPricing();
+                $amount = $pricing[$planSlug][$billingCycle] ?? 0;
+            }
 
             Subscription::where('user_id', $user->id)->where('status', 'active')->update(['status' => 'expired']);
 

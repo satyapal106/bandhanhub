@@ -119,7 +119,7 @@
         @forelse($allPlans as $index => $plan)
             @php
                 $slug = strtolower($plan->slug);
-                $isFree = $slug === 'free' || (float)$plan->monthly_price == 0;
+                $isFree = $plan->isFreePlan();
                 $isSilver = $slug === 'silver' || ($index === 1 && !$isFree);
                 $isGold = $slug === 'gold' || $plan->is_popular || strtolower($plan->badge ?? '') === 'most popular';
                 $isPlatinum = $slug === 'platinum' || $slug === 'vip';
@@ -127,6 +127,14 @@
                 $mPrice = (float)($plan->monthly_price ?? 0);
                 $qPrice = (float)($plan->quarterly_price ?? ($mPrice > 0 ? round($mPrice * 3 * 0.88) : 0));
                 $yPrice = (float)($plan->yearly_price ?? ($mPrice > 0 ? round($mPrice * 12 * 0.65) : 0));
+                $daysOptions = $plan->getDaysOptions();
+                $availableCycles = $plan->getAvailableCycles();
+                $hasStandardCycles = ($mPrice > 0 || (float)($plan->quarterly_price ?? 0) > 0 || (float)($plan->half_yearly_price ?? 0) > 0 || (float)($plan->yearly_price ?? 0) > 0 || (float)($plan->lifetime_price ?? 0) > 0);
+                $primaryPrice = $plan->getPrimaryDisplayPrice();
+                $initialCycle = $hasStandardCycles ? 'monthly' : ($primaryPrice['cycle'] ?? 'monthly');
+                $initialDisplayAmount = $hasStandardCycles ? $mPrice : $primaryPrice['amount'];
+                $initialDisplayPeriod = $hasStandardCycles ? 'month' : $primaryPrice['period'];
+                $initialSubLabel = $hasStandardCycles ? 'Save 35% with Yearly Plan' : ('Valid for ' . $primaryPrice['period']);
 
                 $isCurrentPlan = $subscription && $subscription->isActive() && (
                     strtolower($subscription->plan) === $slug || 
@@ -232,7 +240,7 @@
 
             @elseif($isGold)
                 {{-- GOLD / MOST POPULAR CARD (HIGHLIGHTED) --}}
-                <div class="relative flex flex-col justify-between bg-white rounded-3xl border-2 border-amber-400 shadow-xl p-6 sm:p-7 glow-gold transform lg:-translate-y-2 transition-all duration-300">
+                <div class="plan-card relative flex flex-col justify-between bg-white rounded-3xl border-2 border-amber-400 shadow-xl p-6 sm:p-7 glow-gold transform lg:-translate-y-2 transition-all duration-300" data-has-standard="{{ $hasStandardCycles ? '1' : '0' }}">
                     
                     {{-- Top Ribbon Badge --}}
                     <div class="absolute -top-3.5 left-1/2 -translate-x-1/2 bg-gradient-to-r from-[#D97706] via-[#F59E0B] to-[#D97706] text-white text-[10px] font-extrabold tracking-widest px-4 py-1 rounded-full uppercase shadow-sm flex items-center gap-1.5 whitespace-nowrap">
@@ -259,18 +267,36 @@
                         </p>
 
                         {{-- Dynamic Price Container Box --}}
-                        <div class="bg-gradient-to-b from-amber-50/70 to-amber-50/30 rounded-2xl p-4 text-center mb-6 border border-amber-200">
+                        <div class="bg-gradient-to-b from-amber-50/70 to-amber-50/30 rounded-2xl p-4 text-center mb-4 border border-amber-200">
                             <div class="flex items-baseline justify-center gap-1">
                                 <span class="font-serif text-3xl sm:text-4xl font-extrabold text-[#801B2B] plan-price-display"
-                                      data-m="{{ $mPrice }}" data-q="{{ $qPrice }}" data-y="{{ $yPrice }}">
-                                    ₹{{ number_format($mPrice) }}
+                                      data-m="{{ $mPrice }}" data-q="{{ $qPrice }}" data-y="{{ $yPrice }}" data-has-standard="{{ $hasStandardCycles ? '1' : '0' }}">
+                                    ₹{{ number_format($initialDisplayAmount) }}
                                 </span>
-                                <span class="text-xs font-semibold text-gray-500 plan-cycle-label">/ month</span>
+                                <span class="text-xs font-semibold text-gray-500 plan-cycle-label">/ {{ $initialDisplayPeriod }}</span>
                             </div>
                             <p class="text-[11px] font-bold text-emerald-600 mt-1 plan-savings-label">
-                                Save 35% with Yearly Plan
+                                {{ $initialSubLabel }}
                             </p>
                         </div>
+
+                        @if(count($daysOptions) > 0)
+                            <div class="mb-5">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 text-center">
+                                    {{ $hasStandardCycles ? 'Or Choose Short-Term Days Pass' : 'Select Validity Days' }}
+                                </p>
+                                <div class="flex flex-wrap justify-center gap-1.5">
+                                    @foreach($daysOptions as $dIdx => $dOpt)
+                                        @php $isInitialDays = !$hasStandardCycles && $dIdx === 0; @endphp
+                                        <button type="button"
+                                                onclick="selectCardDaysOption(this, '{{ $dOpt['cycle'] }}', {{ $dOpt['price'] }}, '{{ $dOpt['days'] . ' ' . ($dOpt['days'] === 1 ? 'day' : 'days') }}', '{{ addslashes($dOpt['label']) }}')"
+                                                class="days-pill px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {{ $isInitialDays ? 'bg-[#801B2B] text-white border-[#801B2B]' : 'bg-amber-50/60 text-amber-900 border-amber-200 hover:border-[#801B2B]' }}">
+                                            {{ $dOpt['label'] }} • ₹{{ number_format($dOpt['price'], 0) }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
 
                         {{-- Features Checklist --}}
                         <ul class="space-y-3 mb-6 text-xs text-gray-800">
@@ -288,7 +314,7 @@
                         <form action="{{ route('subscription.checkout') }}" method="POST">
                             @csrf
                             <input type="hidden" name="plan" value="{{ $plan->slug }}">
-                            <input type="hidden" name="billing_cycle" class="card-cycle-input" value="monthly">
+                            <input type="hidden" name="billing_cycle" class="card-cycle-input" value="{{ $initialCycle }}">
 
                             <button type="submit" 
                                     class="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#801B2B] via-[#941A2F] to-[#801B2B] hover:from-[#6B1423] hover:to-[#560E19] text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer transform hover:-translate-y-0.5">
@@ -300,7 +326,8 @@
                         @if(($activeGateway ?? 'razorpay') === 'paytm')
                             {{-- Quick Instant Paytm Modal Option --}}
                             <button type="button" 
-                                    onclick="openPlanCheckoutModal('{{ $plan->slug }}', '{{ addslashes($plan->name) }}', {{ (float)$mPrice }}, {{ (float)$qPrice }}, {{ (float)$yPrice }}, 'monthly')"
+                                    data-cycles='@json($availableCycles)'
+                                    onclick="openPlanCheckoutModal('{{ $plan->slug }}', '{{ addslashes($plan->name) }}', {{ (float)$mPrice }}, {{ (float)$qPrice }}, {{ (float)$yPrice }}, this.closest('.plan-card').querySelector('.card-cycle-input').value, JSON.parse(this.getAttribute('data-cycles') || '[]'))"
                                     class="w-full text-center text-xs font-bold text-[#002E6E] hover:text-[#001D47] py-1 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                 <span>⚡ Quick Pay with Paytm Modal</span>
                             </button>
@@ -310,7 +337,7 @@
 
             @else
                 {{-- PLATINUM / VIP / OTHER PAID PLAN --}}
-                <div class="bg-white rounded-3xl border border-gray-200 shadow-sm p-6 sm:p-7 flex flex-col justify-between hover:shadow-md transition-all duration-300">
+                <div class="plan-card bg-white rounded-3xl border border-gray-200 shadow-sm p-6 sm:p-7 flex flex-col justify-between hover:shadow-md transition-all duration-300" data-has-standard="{{ $hasStandardCycles ? '1' : '0' }}">
                     <div>
                         {{-- Header Icon & Title --}}
                         <div class="flex items-center gap-3.5 mb-3">
@@ -319,27 +346,45 @@
                             </div>
                             <div>
                                 <h3 class="font-serif text-2xl font-bold text-gray-900 leading-tight">{{ $plan->name }}</h3>
-                                <p class="text-xs font-medium text-purple-700">VIP Personalized Matchmaking</p>
+                                <p class="text-xs font-medium text-purple-700">{{ $hasStandardCycles ? 'VIP Personalized Matchmaking' : 'Short-Term Days-Wise Plan' }}</p>
                             </div>
                         </div>
 
                         <p class="text-xs text-gray-500 mb-5 leading-relaxed">
-                            Maximum features, dedicated relationship manager, and top priority listing.
+                            {{ $plan->short_description ?: 'Maximum features, dedicated relationship manager, and top priority listing.' }}
                         </p>
 
                         {{-- Dynamic Price Container Box --}}
-                        <div class="bg-purple-50/50 rounded-2xl p-4 text-center mb-6 border border-purple-100">
+                        <div class="bg-purple-50/50 rounded-2xl p-4 text-center mb-4 border border-purple-100">
                             <div class="flex items-baseline justify-center gap-1">
                                 <span class="font-serif text-3xl sm:text-4xl font-extrabold text-gray-900 plan-price-display"
-                                      data-m="{{ $mPrice }}" data-q="{{ $qPrice }}" data-y="{{ $yPrice }}">
-                                    ₹{{ number_format($mPrice) }}
+                                      data-m="{{ $mPrice }}" data-q="{{ $qPrice }}" data-y="{{ $yPrice }}" data-has-standard="{{ $hasStandardCycles ? '1' : '0' }}">
+                                    ₹{{ number_format($initialDisplayAmount) }}
                                 </span>
-                                <span class="text-xs font-semibold text-gray-500 plan-cycle-label">/ month</span>
+                                <span class="text-xs font-semibold text-gray-500 plan-cycle-label">/ {{ $initialDisplayPeriod }}</span>
                             </div>
                             <p class="text-[11px] font-bold text-emerald-600 mt-1 plan-savings-label">
-                                Save 35% with Yearly Plan
+                                {{ $initialSubLabel }}
                             </p>
                         </div>
+
+                        @if(count($daysOptions) > 0)
+                            <div class="mb-5">
+                                <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 text-center">
+                                    {{ $hasStandardCycles ? 'Or Choose Short-Term Days Pass' : 'Select Validity Days' }}
+                                </p>
+                                <div class="flex flex-wrap justify-center gap-1.5">
+                                    @foreach($daysOptions as $dIdx => $dOpt)
+                                        @php $isInitialDays = !$hasStandardCycles && $dIdx === 0; @endphp
+                                        <button type="button"
+                                                onclick="selectCardDaysOption(this, '{{ $dOpt['cycle'] }}', {{ $dOpt['price'] }}, '{{ $dOpt['days'] . ' ' . ($dOpt['days'] === 1 ? 'day' : 'days') }}', '{{ addslashes($dOpt['label']) }}')"
+                                                class="days-pill px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer {{ $isInitialDays ? 'bg-[#801B2B] text-white border-[#801B2B]' : 'bg-purple-50/70 text-purple-900 border-purple-200 hover:border-[#801B2B]' }}">
+                                            {{ $dOpt['label'] }} • ₹{{ number_format($dOpt['price'], 0) }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
+                        @endif
 
                         {{-- Features Checklist --}}
                         <ul class="space-y-3 mb-6 text-xs text-gray-700">
@@ -357,7 +402,7 @@
                         <form action="{{ route('subscription.checkout') }}" method="POST">
                             @csrf
                             <input type="hidden" name="plan" value="{{ $plan->slug }}">
-                            <input type="hidden" name="billing_cycle" class="card-cycle-input" value="monthly">
+                            <input type="hidden" name="billing_cycle" class="card-cycle-input" value="{{ $initialCycle }}">
 
                             <button type="submit" 
                                     class="w-full py-3.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white font-extrabold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer transform hover:-translate-y-0.5">
@@ -369,7 +414,8 @@
                         @if(($activeGateway ?? 'razorpay') === 'paytm')
                             {{-- Quick Instant Paytm Modal Option --}}
                             <button type="button" 
-                                    onclick="openPlanCheckoutModal('{{ $plan->slug }}', '{{ addslashes($plan->name) }}', {{ (float)$mPrice }}, {{ (float)$qPrice }}, {{ (float)$yPrice }}, 'monthly')"
+                                    data-cycles='@json($availableCycles)'
+                                    onclick="openPlanCheckoutModal('{{ $plan->slug }}', '{{ addslashes($plan->name) }}', {{ (float)$mPrice }}, {{ (float)$qPrice }}, {{ (float)$yPrice }}, this.closest('.plan-card').querySelector('.card-cycle-input').value, JSON.parse(this.getAttribute('data-cycles') || '[]'))"
                                     class="w-full text-center text-xs font-bold text-[#002E6E] hover:text-[#001D47] py-1 transition flex items-center justify-center gap-1.5 cursor-pointer">
                                 <span>⚡ Quick Pay with Paytm Modal</span>
                             </button>
@@ -458,6 +504,28 @@
     // Global Billing Cycle Switcher Logic
     var activeGlobalCycle = 'monthly';
 
+    function selectCardDaysOption(btn, cycle, price, periodText, labelText) {
+        var card = btn.closest('.plan-card');
+        if (!card) return;
+
+        card.querySelectorAll('.days-pill').forEach(function(pill) {
+            pill.classList.remove('bg-[#801B2B]', 'text-white', 'border-[#801B2B]');
+        });
+        btn.classList.add('bg-[#801B2B]', 'text-white', 'border-[#801B2B]');
+
+        var cycleInput = card.querySelector('.card-cycle-input');
+        if (cycleInput) cycleInput.value = cycle;
+
+        var priceEl = card.querySelector('.plan-price-display');
+        if (priceEl) priceEl.innerText = '₹' + parseFloat(price).toLocaleString();
+
+        var periodEl = card.querySelector('.plan-cycle-label');
+        if (periodEl) periodEl.innerText = '/ ' + periodText;
+
+        var savingsEl = card.querySelector('.plan-savings-label');
+        if (savingsEl) savingsEl.innerText = labelText + ' (Days-wise validity)';
+    }
+
     function switchGlobalCycle(cycle) {
         activeGlobalCycle = cycle;
 
@@ -471,35 +539,40 @@
             activeBtn.classList.remove('text-gray-600');
         }
 
-        // Update all card cycle inputs
-        document.querySelectorAll('.card-cycle-input').forEach(function(input) {
-            input.value = cycle;
-        });
+        document.querySelectorAll('.plan-card[data-has-standard="1"]').forEach(function(card) {
+            card.querySelectorAll('.days-pill').forEach(function(pill) {
+                pill.classList.remove('bg-[#801B2B]', 'text-white', 'border-[#801B2B]');
+            });
 
-        // Update all price displays
-        document.querySelectorAll('.plan-price-display').forEach(function(el) {
-            var m = parseFloat(el.getAttribute('data-m')) || 0;
-            var q = parseFloat(el.getAttribute('data-q')) || 0;
-            var y = parseFloat(el.getAttribute('data-y')) || 0;
+            var input = card.querySelector('.card-cycle-input');
+            if (input) input.value = cycle;
 
-            var val = m;
-            if (cycle === 'quarterly' && q > 0) val = q;
-            if (cycle === 'yearly' && y > 0) val = y;
+            var el = card.querySelector('.plan-price-display');
+            if (el) {
+                var m = parseFloat(el.getAttribute('data-m')) || 0;
+                var q = parseFloat(el.getAttribute('data-q')) || 0;
+                var y = parseFloat(el.getAttribute('data-y')) || 0;
 
-            el.innerText = '₹' + val.toLocaleString();
-        });
+                var val = m;
+                if (cycle === 'quarterly' && q > 0) val = q;
+                if (cycle === 'yearly' && y > 0) val = y;
 
-        // Update labels
-        document.querySelectorAll('.plan-cycle-label').forEach(function(el) {
-            if (cycle === 'monthly') el.innerText = '/ month';
-            if (cycle === 'quarterly') el.innerText = '/ 3 months';
-            if (cycle === 'yearly') el.innerText = '/ year';
-        });
+                el.innerText = '₹' + val.toLocaleString();
+            }
 
-        document.querySelectorAll('.plan-savings-label').forEach(function(el) {
-            if (cycle === 'monthly') el.innerText = 'Billed monthly';
-            if (cycle === 'quarterly') el.innerText = 'Billed quarterly (Save 12%)';
-            if (cycle === 'yearly') el.innerText = 'Billed annually (Save 35%)';
+            var cycleLabel = card.querySelector('.plan-cycle-label');
+            if (cycleLabel) {
+                if (cycle === 'monthly') cycleLabel.innerText = '/ month';
+                if (cycle === 'quarterly') cycleLabel.innerText = '/ 3 months';
+                if (cycle === 'yearly') cycleLabel.innerText = '/ year';
+            }
+
+            var savingsLabel = card.querySelector('.plan-savings-label');
+            if (savingsLabel) {
+                if (cycle === 'monthly') savingsLabel.innerText = 'Billed monthly';
+                if (cycle === 'quarterly') savingsLabel.innerText = 'Billed quarterly (Save 12%)';
+                if (cycle === 'yearly') savingsLabel.innerText = 'Billed annually (Save 35%)';
+            }
         });
     }
 
@@ -510,16 +583,18 @@
         mPrice: 0,
         qPrice: 0,
         yPrice: 0,
-        cycle: 'monthly'
+        cycle: 'monthly',
+        cyclesMap: {}
     };
 
-    function openPlanCheckoutModal(slug, name, mPrice, qPrice, yPrice, initialCycle) {
+    function openPlanCheckoutModal(slug, name, mPrice, qPrice, yPrice, initialCycle, availableCycles) {
         currentModalData.slug   = slug;
         currentModalData.name   = name;
         currentModalData.mPrice = parseFloat(mPrice) || 0;
         currentModalData.qPrice = parseFloat(qPrice) || 0;
         currentModalData.yPrice = parseFloat(yPrice) || 0;
         currentModalData.cycle  = initialCycle || activeGlobalCycle || 'monthly';
+        currentModalData.cyclesMap = {};
 
         document.getElementById('modalPlanTitle').innerText = name + ' Membership';
         document.getElementById('modalPlanBadge').innerText = name;
@@ -527,26 +602,45 @@
         var select = document.getElementById('modalBillingCycle');
         select.innerHTML = '';
 
-        var optM = document.createElement('option');
-        optM.value = 'monthly';
-        optM.text = 'Monthly — ₹' + currentModalData.mPrice.toLocaleString();
-        select.appendChild(optM);
-
-        if (currentModalData.qPrice > 0) {
-            var optQ = document.createElement('option');
-            optQ.value = 'quarterly';
-            optQ.text = 'Quarterly — ₹' + currentModalData.qPrice.toLocaleString() + ' (Save 12%)';
-            select.appendChild(optQ);
+        if (Array.isArray(availableCycles) && availableCycles.length > 0) {
+            availableCycles.forEach(function(item) {
+                currentModalData.cyclesMap[item.cycle] = parseFloat(item.amount) || 0;
+                var opt = document.createElement('option');
+                opt.value = item.cycle;
+                opt.text = item.label + ' — ₹' + (parseFloat(item.amount) || 0).toLocaleString();
+                select.appendChild(opt);
+            });
+        } else {
+            if (currentModalData.mPrice > 0) {
+                currentModalData.cyclesMap['monthly'] = currentModalData.mPrice;
+                var optM = document.createElement('option');
+                optM.value = 'monthly';
+                optM.text = 'Monthly — ₹' + currentModalData.mPrice.toLocaleString();
+                select.appendChild(optM);
+            }
+            if (currentModalData.qPrice > 0) {
+                currentModalData.cyclesMap['quarterly'] = currentModalData.qPrice;
+                var optQ = document.createElement('option');
+                optQ.value = 'quarterly';
+                optQ.text = 'Quarterly — ₹' + currentModalData.qPrice.toLocaleString() + ' (Save 12%)';
+                select.appendChild(optQ);
+            }
+            if (currentModalData.yPrice > 0) {
+                currentModalData.cyclesMap['yearly'] = currentModalData.yPrice;
+                var optY = document.createElement('option');
+                optY.value = 'yearly';
+                optY.text = 'Yearly — ₹' + currentModalData.yPrice.toLocaleString() + ' (Save 35%)';
+                select.appendChild(optY);
+            }
         }
 
-        if (currentModalData.yPrice > 0) {
-            var optY = document.createElement('option');
-            optY.value = 'yearly';
-            optY.text = 'Yearly — ₹' + currentModalData.yPrice.toLocaleString() + ' (Save 35%)';
-            select.appendChild(optY);
+        if (currentModalData.cyclesMap.hasOwnProperty(currentModalData.cycle)) {
+            select.value = currentModalData.cycle;
+        } else if (select.options.length > 0) {
+            select.selectedIndex = 0;
+            currentModalData.cycle = select.value;
         }
 
-        select.value = currentModalData.cycle;
         updateModalPrice();
 
         document.getElementById('dashboardPlanCheckoutModal').classList.remove('hidden');
@@ -561,12 +655,9 @@
         var select = document.getElementById('modalBillingCycle');
         currentModalData.cycle = select.value;
 
-        var price = currentModalData.mPrice;
-        if (currentModalData.cycle === 'quarterly' && currentModalData.qPrice > 0) {
-            price = currentModalData.qPrice;
-        } else if (currentModalData.cycle === 'yearly' && currentModalData.yPrice > 0) {
-            price = currentModalData.yPrice;
-        }
+        var price = currentModalData.cyclesMap.hasOwnProperty(currentModalData.cycle)
+            ? currentModalData.cyclesMap[currentModalData.cycle]
+            : currentModalData.mPrice;
 
         var formattedPrice = '₹' + price.toLocaleString();
         document.getElementById('modalDisplayPrice').innerText = formattedPrice;

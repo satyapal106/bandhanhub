@@ -92,7 +92,7 @@ class SubscriptionController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'nullable|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['nullable', 'string', \App\Models\Plan::billingCycleValidationRule()],
         ]);
 
         $planRecord = \App\Models\Plan::where('slug', $request->plan)
@@ -104,20 +104,18 @@ class SubscriptionController extends Controller
             return redirect()->route($redirectRoute)->with('error', 'Selected membership plan is invalid.');
         }
 
-        $cycle = $request->input('billing_cycle', 'monthly');
-        $priceAttr = $cycle . '_price';
-        $amount = (float) ($planRecord->$priceAttr ?? 0);
-        if ($amount <= 0) {
-            $amount = (float) ($planRecord->monthly_price ?? 0);
+        $resolved = $planRecord->resolveBillingOption($request->input('billing_cycle'));
+        if (!$resolved) {
+            $redirectRoute = Auth::check() ? 'subscription.index' : 'membership';
+            if ($request->wantsJson() || $request->ajax()) {
+                return response()->json(['status' => false, 'message' => 'Selected billing duration is invalid for this plan.'], 422);
+            }
+            return redirect()->route($redirectRoute)->with('error', 'Selected billing duration is invalid for this plan.');
         }
 
-        $days = match($cycle) {
-            'yearly' => 365,
-            'half_yearly' => 180,
-            'quarterly' => 90,
-            'lifetime' => 36500,
-            default => 30
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         // Generate or create Razorpay Gateway Order via RazorpayService ONLY if Razorpay is active
         $gatewayOrderId = null;
@@ -276,7 +274,7 @@ class SubscriptionController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'required|in:monthly,quarterly,yearly,lifetime',
+            'billing_cycle' => ['required', 'string', \App\Models\Plan::billingCycleValidationRule()],
         ]);
 
         $subscription = $this->subscriptionService->activateManualTest(
@@ -296,7 +294,7 @@ class SubscriptionController extends Controller
     {
         $request->validate([
             'plan'            => 'required|string',
-            'billing_cycle'   => 'nullable|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle'   => ['nullable', 'string', \App\Models\Plan::billingCycleValidationRule()],
             'subscription_id' => 'nullable|integer',
         ]);
 
@@ -322,24 +320,14 @@ class SubscriptionController extends Controller
             return response()->json(['status' => false, 'message' => 'Selected membership plan is invalid.'], 422);
         }
 
-        $cycle = $request->input('billing_cycle', 'monthly');
-        $priceAttr = $cycle . '_price';
-        $amount = (float) ($planRecord->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($planRecord->monthly_price ?? 0);
-        }
-
-        if ($amount <= 0) {
+        $resolved = $planRecord->resolveBillingOption($request->input('billing_cycle'));
+        if (!$resolved || $resolved['amount'] <= 0) {
             return response()->json(['status' => false, 'message' => 'Invalid plan amount for selected billing cycle.'], 422);
         }
 
-        $days = match($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         $activeGateway = \App\Models\SiteSetting::getActivePaymentGateway();
         if ($activeGateway !== 'razorpay') {
@@ -418,7 +406,7 @@ class SubscriptionController extends Controller
                 'currency'         => 'INR',
                 'key'              => $this->razorpayService->getKey(),
                 'name'             => config('app.name', 'BandhanHub'),
-                'description'      => $planRecord->name . ' Membership (' . ucfirst($cycle) . ')',
+                'description'      => $planRecord->name . ' Membership (' . \App\Models\Plan::formatBillingCycle($cycle, $days) . ')',
                 'prefill'          => [
                     'name'    => $user->name,
                     'email'   => $user->email,
@@ -527,7 +515,7 @@ class SubscriptionController extends Controller
 
         $request->validate([
             'plan'          => 'required|string',
-            'billing_cycle' => 'nullable|in:monthly,quarterly,half_yearly,yearly,lifetime',
+            'billing_cycle' => ['nullable', 'string', \App\Models\Plan::billingCycleValidationRule()],
             'callback_url'  => 'nullable|url',
         ]);
 
@@ -555,27 +543,17 @@ class SubscriptionController extends Controller
             return redirect()->route($redirectRoute)->with('error', 'Selected membership plan is invalid.');
         }
 
-        $cycle = $request->input('billing_cycle', 'monthly');
-        $priceAttr = $cycle . '_price';
-        $amount = (float) ($planRecord->$priceAttr ?? 0);
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($planRecord->monthly_price ?? 0);
-        }
-
-        if ($amount <= 0) {
+        $resolved = $planRecord->resolveBillingOption($request->input('billing_cycle'));
+        if (!$resolved || $resolved['amount'] <= 0) {
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['status' => false, 'message' => 'The selected plan does not require payment.'], 422);
             }
             return back()->with('error', 'The selected plan does not require payment.');
         }
 
-        $days = match($cycle) {
-            'yearly'      => 365,
-            'half_yearly' => 180,
-            'quarterly'   => 90,
-            'lifetime'    => 36500,
-            default       => 30
-        };
+        $cycle  = $resolved['cycle'];
+        $amount = $resolved['amount'];
+        $days   = $resolved['duration_days'];
 
         $user = Auth::user();
         $orderId = 'PAYTM_SUB_' . $user->id . '_' . time() . '_' . strtoupper(Str::random(4));
