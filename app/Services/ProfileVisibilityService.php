@@ -35,7 +35,7 @@ class ProfileVisibilityService
             return false;
         }
 
-        $visibility = $target->contact_visibility ?? 'accepted_interest';
+        $visibility = $target->contact_visibility ?? 'private';
 
         return match ($visibility) {
             'private'           => false,
@@ -60,7 +60,7 @@ class ProfileVisibilityService
                 'can_view'                   => false,
                 'phone'                      => null,
                 'email'                      => null,
-                'contact_visibility'         => $target->contact_visibility ?? 'accepted_interest',
+                'contact_visibility'         => $target->contact_visibility ?? 'private',
                 'contact_details_visibility' => $detailsPref,
             ];
         }
@@ -72,7 +72,7 @@ class ProfileVisibilityService
             'can_view'                   => true,
             'phone'                      => $showPhone ? $target->phone : null,
             'email'                      => $showEmail ? $target->email : null,
-            'contact_visibility'         => $target->contact_visibility ?? 'accepted_interest',
+            'contact_visibility'         => $target->contact_visibility ?? 'private',
             'contact_details_visibility' => $detailsPref,
         ];
     }
@@ -446,7 +446,7 @@ class ProfileVisibilityService
             'can_view_income'            => $canIncome,
             'income_visibility'          => $target->income_visibility ?? 'public',
             'can_view_contact'           => $canContact,
-            'contact_visibility'         => $target->contact_visibility ?? 'accepted_interest',
+            'contact_visibility'         => $target->contact_visibility ?? 'private',
             'contact_details_visibility' => $target->contact_details_visibility ?? 'both',
             'message_privacy'            => $target->message_privacy ?? 'accepted_interest',
         ];

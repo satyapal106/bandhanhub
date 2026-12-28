@@ -132,4 +132,50 @@ class ProfilePrivacyTest extends TestCase
         $responseNumeric = $this->get('/profile/' . $target->id);
         $responseNumeric->assertStatus(404);
     }
+
+    public function test_new_user_defaults_to_private_contact_visibility_and_reveals_only_when_enabled()
+    {
+        $target = app(\App\Services\UserLifecycleService::class)->registerUser([
+            'name'     => 'Priya Sharma',
+            'email'    => 'priya.privacy@example.com',
+            'phone'    => '9876543219',
+            'password' => 'Secret@1234',
+            'gender'   => 'female',
+        ]);
+        $target->profile()->create();
+
+        $this->assertSame('private', $target->fresh()->contact_visibility);
+
+        $viewer = User::factory()->create([
+            'role'   => 'user',
+            'gender' => 'male',
+            'phone'  => '9876543218',
+        ]);
+        \App\Models\Subscription::create([
+            'user_id'    => $viewer->id,
+            'plan'       => 'gold',
+            'amount'     => 999,
+            'status'     => 'active',
+            'starts_at'  => now()->subDay(),
+            'expires_at' => now()->addDays(29),
+        ]);
+        Interest::create([
+            'sender_id'   => $viewer->id,
+            'receiver_id' => $target->id,
+            'status'      => 'accepted',
+        ]);
+        Interest::create([
+            'sender_id'   => $target->id,
+            'receiver_id' => $viewer->id,
+            'status'      => 'accepted',
+        ]);
+
+        /** @var \App\Services\ProfileVisibilityService $visibility */
+        $visibility = app(\App\Services\ProfileVisibilityService::class);
+        $this->assertFalse($visibility->canViewContactDetails($viewer, $target->fresh()));
+
+        // Only after target explicitly enables visibility does contact become accessible
+        $target->update(['contact_visibility' => 'accepted_interest']);
+        $this->assertTrue($visibility->canViewContactDetails($viewer, $target->fresh()));
+    }
 }

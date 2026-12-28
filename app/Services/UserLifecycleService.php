@@ -27,6 +27,7 @@ class UserLifecycleService
                 'is_active'           => true,
                 'is_verified_profile' => false,
                 'verification_status' => VerificationStatus::PENDING,
+                'contact_visibility'  => $data['contact_visibility'] ?? 'private',
             ]);
 
             $this->logActivity($user, null, 'registered', 'active', 'active', 'User registered profile');

@@ -72,6 +72,9 @@ class User extends Authenticatable
 
     protected $hidden = ['password', 'remember_token', 'otp', 'fcm_token', 'deleted_phone_hash'];
     protected $appends = ['photo_url'];
+    protected $attributes = [
+        'contact_visibility' => 'private',
+    ];
 
     protected function casts(): array
     {

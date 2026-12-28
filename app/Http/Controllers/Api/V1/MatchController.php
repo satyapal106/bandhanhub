@@ -602,7 +602,7 @@ class MatchController extends Controller
                 'premium' => $hasActiveSub,
                 default   => true,
             });
-            $contactVis = $target->contact_visibility ?? 'accepted_interest';
+            $contactVis = $target->contact_visibility ?? 'private';
             $canContact = $isSelfOrAdmin || (!$isBlocked && match ($contactVis) {
                 'private' => false,
                 'public'  => true,

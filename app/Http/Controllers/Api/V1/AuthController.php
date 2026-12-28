@@ -157,6 +157,7 @@ class AuthController extends Controller
             'pref_drinking'         => 'nullable|string|max:50',
             'pref_family_type'      => 'nullable|string|max:50',
             'pref_family_values'    => 'nullable|string|max:50',
+            'contact_visibility'    => 'nullable|in:public,accepted_interest,premium,private',
         ], [
             'dob.before'           => 'You must be at least 18 years old to register.',
             'email.unique'         => 'This email address is already registered.',
@@ -200,13 +201,14 @@ class AuthController extends Controller
                 $proofConsumed = $this->otpService->consumePurposeToken($cleanPhone, 'registration', $proofToken, $challengeId) !== null
                     || $this->otpService->consumePurposeToken($cleanPhone, 'resume_registration', $proofToken, $challengeId) !== null;
 
-                // 1. Create Base User (new user ID always generated)
+                // 1. Create Base User (new user ID always generated; contact details hidden by default)
                 $user = $this->userLifecycleService->registerUser([
-                    'name'     => $request->name,
-                    'email'    => $request->email,
-                    'phone'    => $cleanPhone,
-                    'password' => $internalPassword,
-                    'gender'   => $request->gender,
+                    'name'               => $request->name,
+                    'email'              => $request->email,
+                    'phone'              => $cleanPhone,
+                    'password'           => $internalPassword,
+                    'gender'             => $request->gender,
+                    'contact_visibility' => $request->input('contact_visibility', 'private'),
                 ]);
 
                 $user->update([

@@ -1340,7 +1340,7 @@ class ProfileController extends Controller
         $isPaused = (bool) ($user->is_profile_paused ?? false);
 
         return [
-            'contact_visibility'         => $user->contact_visibility ?? 'accepted_interest',
+            'contact_visibility'         => $user->contact_visibility ?? 'private',
             'photo_visibility'           => $user->photo_visibility ?? 'public',
             'horoscope_visibility'       => $user->horoscope_visibility ?? 'public',
             'family_visibility'          => $user->family_visibility ?? 'public',
