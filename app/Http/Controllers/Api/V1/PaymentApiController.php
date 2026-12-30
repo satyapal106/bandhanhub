@@ -543,7 +543,7 @@ class PaymentApiController extends Controller
             'cycle'     => $cycle,
         ];
 
-        $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, true);
+        $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, false);
 
         if (!$orderResult['success']) {
             return response()->json([
@@ -556,23 +556,25 @@ class PaymentApiController extends Controller
         $gatewayOrderId = $orderResult['order_id'];
         $amountPaise    = $orderResult['amount_paise'];
 
-        $subscription = Subscription::create([
-            'user_id'           => $authUser->id,
-            'plan_id'           => $plan->id,
-            'plan_name'         => $plan->name,
-            'plan_version'      => $plan->version ?? 'V1',
-            'plan'              => $plan->slug,
-            'amount'            => $amount,
-            'amount_paise'      => $amountPaise,
-            'currency'          => 'INR',
-            'billing_cycle'     => $cycle,
-            'duration_days'     => $days,
-            'features_snapshot' => $plan->features,
-            'status'            => 'pending',
-            'payment_status'    => 'pending',
-            'payment_gateway'   => 'razorpay',
-            'gateway_order_id'  => $gatewayOrderId,
-        ]);
+        $subscription = \Illuminate\Support\Facades\DB::transaction(function () use ($authUser, $plan, $amount, $amountPaise, $cycle, $days, $gatewayOrderId) {
+            return Subscription::create([
+                'user_id'           => $authUser->id,
+                'plan_id'           => $plan->id,
+                'plan_name'         => $plan->name,
+                'plan_version'      => $plan->version ?? 'V1',
+                'plan'              => $plan->slug,
+                'amount'            => $amount,
+                'amount_paise'      => $amountPaise,
+                'currency'          => 'INR',
+                'billing_cycle'     => $cycle,
+                'duration_days'     => $days,
+                'features_snapshot' => $plan->features,
+                'status'            => 'pending',
+                'payment_status'    => 'pending',
+                'payment_gateway'   => 'razorpay',
+                'gateway_order_id'  => $gatewayOrderId,
+            ]);
+        });
 
         return response()->json([
             'status'  => true,
@@ -946,39 +948,76 @@ class PaymentApiController extends Controller
         // Real-time synchronization for Razorpay if pending
         if ($subscription->status === 'pending' && $subscription->payment_gateway === 'razorpay' && $this->razorpayService->isConfigured()) {
             try {
-                $syncResult = $this->razorpayService->syncOrderStatus($orderId);
-                if (!empty($syncResult['is_paid']) && !empty($syncResult['payment_id'])) {
-                    $meta = $this->paymentService->extractRazorpayMetadata($syncResult['payment_entity']);
-                    $subscription = $this->subscriptionService->activateFromPayment(
-                        $subscription->user,
-                        $subscription,
-                        $syncResult['payment_id'],
-                        $orderId,
-                        $meta
-                    );
+                $syncResult = $this->razorpayService->syncOrderStatus($orderId, false);
+                $paymentEntity = $syncResult['payment_entity'] ?? null;
+                $paymentStatus = strtolower((string) ($syncResult['payment_status'] ?? ''));
+
+                if ($paymentEntity && in_array($paymentStatus, ['captured', 'authorized'], true)) {
+                    $expectedPaise = (!empty($subscription->amount_paise) && (int) $subscription->amount_paise > 0)
+                        ? (int) $subscription->amount_paise
+                        : (int) round(((float) $subscription->amount) * 100);
+                    $actualPaise = (int) ($paymentEntity['amount'] ?? 0);
+
+                    if ($actualPaise === $expectedPaise) {
+                        $subscription = \Illuminate\Support\Facades\DB::transaction(function () use ($subscription, $paymentEntity, $paymentStatus, $orderId) {
+                            $meta = $this->paymentService->extractRazorpayMetadata($paymentEntity);
+                            $sub = $this->subscriptionService->activateFromPayment(
+                                $subscription->user,
+                                $subscription,
+                                $paymentEntity['id'],
+                                $orderId,
+                                $meta
+                            );
+                            if ($sub->status !== 'active') {
+                                throw new \RuntimeException('Account is ineligible for subscription activation.');
+                            }
+                            if ($paymentStatus === 'authorized') {
+                                $capRes = $this->razorpayService->capturePayment(
+                                    $paymentEntity['id'],
+                                    (float) $sub->amount,
+                                    $paymentEntity['currency'] ?? 'INR'
+                                );
+                                if (empty($capRes['success'])) {
+                                    throw new \RuntimeException($capRes['message'] ?? 'Payment capture failed.');
+                                }
+                            }
+                            return $sub->fresh();
+                        });
+                    }
                 }
             } catch (Throwable $e) {
                 Log::warning('Universal order status Razorpay sync warning: ' . $e->getMessage());
             }
         }
 
+        $formattedSub = $this->formatSubscription($subscription);
+        $isPaid = $subscription->status === 'active' || ($subscription->payment_status === 'paid');
+
         return response()->json([
             'status'  => true,
             'message' => 'Order status retrieved successfully.',
             'data'    => [
-                'order_id'           => $orderId,
-                'status'             => $subscription->status,
-                'payment_status'     => $subscription->payment_status ?? ($subscription->status === 'active' ? 'paid' : $subscription->status),
-                'amount'             => (float)$subscription->amount,
-                'currency'           => $subscription->currency ?? 'INR',
-                'plan_name'          => $subscription->plan_name,
-                'payment_gateway'    => $subscription->payment_gateway,
-                'payment_method'     => $subscription->payment_method,
-                'bank_name'          => $subscription->bank_name,
-                'gateway_payment_id' => $subscription->gateway_payment_id,
-                'starts_at'          => $subscription->starts_at?->toIso8601String(),
-                'expires_at'         => $subscription->expires_at?->toIso8601String(),
-                'days_remaining'     => $subscription->daysRemaining(),
+                'order_id'            => $orderId,
+                'is_paid'             => $isPaid,
+                'status'              => $subscription->status,
+                'payment_status'      => $subscription->payment_status ?? ($subscription->status === 'active' ? 'paid' : $subscription->status),
+                'amount'              => (float)$subscription->amount,
+                'currency'            => $subscription->currency ?? 'INR',
+                'plan_name'           => $subscription->plan_name,
+                'payment_gateway'     => $subscription->payment_gateway,
+                'payment_method'      => $subscription->payment_method,
+                'bank_name'           => $subscription->bank_name,
+                'gateway_payment_id'  => $subscription->gateway_payment_id,
+                'razorpay_payment_id' => $subscription->gateway_payment_id,
+                'razorpay_order_id'   => $orderId,
+                'transaction_id'      => $formattedSub['transaction_id'],
+                'receipt_number'      => $formattedSub['receipt_number'],
+                'invoice_number'      => $formattedSub['invoice_number'],
+                'paid_at'             => $formattedSub['paid_at'],
+                'starts_at'           => $subscription->starts_at?->toIso8601String(),
+                'expires_at'          => $subscription->expires_at?->toIso8601String(),
+                'days_remaining'      => $subscription->daysRemaining(),
+                'subscription'        => $formattedSub,
             ],
         ]);
     }

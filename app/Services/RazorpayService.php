@@ -581,7 +581,7 @@ class RazorpayService
      * Checks Razorpay Orders API and any associated payment attempts to determine
      * if payment was captured, authorized, or failed.
      */
-    public function syncOrderStatus(string $orderId): array
+    public function syncOrderStatus(string $orderId, bool $autoCaptureAuthorized = true): array
     {
         $order = $this->fetchOrder($orderId);
         if (!$order) {
@@ -610,8 +610,8 @@ class RazorpayService
             }
         }
 
-        // If payment was only authorized, attempt auto-capture
-        if (!$successfulPayment && $authorizedPayment) {
+        // Only capture authorized payment when explicitly allowed (otherwise caller captures inside DB transaction)
+        if (!$successfulPayment && $authorizedPayment && $autoCaptureAuthorized) {
             $amount = (float)($authorizedPayment['amount'] ?? 0) / 100;
             $captureResult = $this->capturePayment($authorizedPayment['id'], $amount, $authorizedPayment['currency'] ?? 'INR');
             if ($captureResult['success']) {
@@ -639,6 +639,7 @@ class RazorpayService
             'order_status'   => $orderStatus,
             'payment_status' => $authorizedPayment ? 'authorized' : ($failedPayment ? 'failed' : 'pending'),
             'payment_id'     => $authorizedPayment['id'] ?? ($failedPayment['id'] ?? null),
+            'payment_entity' => $authorizedPayment ?? $failedPayment,
             'order_entity'   => $order,
             'payments'       => $payments,
         ];

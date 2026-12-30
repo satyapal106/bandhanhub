@@ -99,6 +99,29 @@ class PaymentService
                 'has_secret'      => trim((string) $this->razorpayService->getSecret()) !== '',
                 'key_prefix'      => substr(trim((string) $this->razorpayService->getKey()), 0, 12),
             ]);
+
+            // Rollback guard: mark pending local order failed and refund if gateway already captured it
+            $pendingSub = Subscription::where('gateway_order_id', $orderId)
+                ->where('user_id', $user->id)
+                ->where('status', 'pending')
+                ->first();
+            if ($pendingSub) {
+                $pendingSub->update(['status' => 'cancelled', 'payment_status' => 'failed']);
+            }
+            if ($this->razorpayService->isConfigured()) {
+                $entity = $this->razorpayService->fetchPayment($paymentId);
+                if (
+                    $entity
+                    && ($entity['order_id'] ?? '') === $orderId
+                    && strtolower((string) ($entity['status'] ?? '')) === 'captured'
+                ) {
+                    $this->razorpayService->createRefund($paymentId, null, [
+                        'reason'   => 'signature_verification_failed_rollback',
+                        'order_id' => $orderId,
+                    ]);
+                }
+            }
+
             return ['success' => false, 'message' => 'Payment signature verification failed.'];
         }
 
@@ -125,12 +148,12 @@ class PaymentService
             return ['success' => false, 'message' => 'Subscription record not found for the specified order.'];
         }
 
-        // 4. Idempotency Check: Already active with matching payment ID
+        // 5. Idempotency Check: Already active with matching payment ID
         if ($subscription->status === 'active' && $subscription->gateway_payment_id === $paymentId) {
             return ['success' => true, 'subscription' => $subscription, 'message' => 'Subscription already active.'];
         }
 
-        // 5. Check if payment ID was already used by another subscription (prevent replay)
+        // 6. Check if payment ID was already used by another subscription (prevent replay)
         $existingPayment = SubscriptionPayment::where('transaction_id', $paymentId)->first();
         if ($existingPayment && $existingPayment->subscription_id !== $subscription->id) {
             Log::error('Payment ID replay detected across different subscriptions.', [
@@ -141,35 +164,103 @@ class PaymentService
             return ['success' => false, 'message' => 'Payment transaction already associated with another subscription.'];
         }
 
-        // 6. Fetch payment details from Razorpay if available
-        $paymentMetadata = [
-            'payment_gateway' => 'razorpay',
-            'payment_method'  => 'Online Payment',
-            'payment_mode'    => 'ONLINE',
-        ];
-
+        // 7. Fetch payment details from Razorpay and verify amount/currency/order before capture
         $entity = $this->razorpayService->fetchPayment($paymentId);
         if ($entity) {
-            // If status is authorized (manual capture needed), auto-capture it
-            if (($entity['status'] ?? '') === 'authorized') {
-                $capRes = $this->razorpayService->capturePayment($paymentId, (float)$subscription->amount, $entity['currency'] ?? 'INR');
-                if ($capRes['success']) {
-                    $entity = $capRes['data'] ?? $entity;
-                }
+            if (!empty($entity['order_id']) && $entity['order_id'] !== $orderId) {
+                return ['success' => false, 'message' => 'Payment order ID mismatch detected.'];
             }
-            $paymentMetadata = $this->extractRazorpayMetadata($entity);
+
+            $expectedAmountPaise = (!empty($subscription->amount_paise) && (int) $subscription->amount_paise > 0)
+                ? (int) $subscription->amount_paise
+                : (int) round(((float) $subscription->amount) * 100);
+            $actualAmountPaise = (int) ($entity['amount'] ?? 0);
+
+            if ($actualAmountPaise > 0 && $actualAmountPaise !== $expectedAmountPaise) {
+                Log::critical('Checkout Razorpay payment amount mismatch!', [
+                    'expected_paise' => $expectedAmountPaise,
+                    'actual_paise'   => $actualAmountPaise,
+                    'order_id'       => $orderId,
+                    'payment_id'     => $paymentId,
+                ]);
+                if (strtolower((string) ($entity['status'] ?? '')) === 'captured') {
+                    $this->razorpayService->createRefund($paymentId, null, [
+                        'reason'          => 'amount_mismatch_rollback',
+                        'subscription_id' => $subscription->id,
+                    ]);
+                }
+                $subscription->update(['status' => 'cancelled', 'payment_status' => 'failed']);
+                return ['success' => false, 'message' => 'Payment amount mismatch detected. Transaction rolled back.'];
+            }
         }
 
-        // 7. Activate Subscription
-        $activatedSub = $this->subscriptionService->activateFromPayment(
-            $user,
-            $subscription,
-            $paymentId,
-            $orderId,
-            $paymentMetadata
-        );
+        $paymentMetadata = $entity
+            ? $this->extractRazorpayMetadata($entity)
+            : [
+                'payment_gateway' => 'razorpay',
+                'payment_method'  => 'Online Payment',
+                'payment_mode'    => 'ONLINE',
+            ];
 
-        PaymentLogger::logActivation('razorpay', $orderId, $paymentId, (float)$subscription->amount, $paymentMetadata['payment_method'] ?? 'Razorpay', $paymentMetadata, $user->id, $subscription->id);
+        // 8. Atomic Transaction: Activate Subscription in DB first, then Capture authorized payment.
+        // If either DB activation or Gateway capture fails, DB transaction rolls back completely.
+        try {
+            $activatedSub = DB::transaction(function () use ($user, $subscription, $paymentId, $orderId, $entity, &$paymentMetadata) {
+                $sub = $this->subscriptionService->activateFromPayment(
+                    $user,
+                    $subscription,
+                    $paymentId,
+                    $orderId,
+                    $paymentMetadata
+                );
+
+                if ($sub->status !== 'active') {
+                    throw new \RuntimeException('Account is ineligible for subscription activation.');
+                }
+
+                if ($entity && strtolower((string) ($entity['status'] ?? '')) === 'authorized') {
+                    $capRes = $this->razorpayService->capturePayment(
+                        $paymentId,
+                        (float) $sub->amount,
+                        $entity['currency'] ?? 'INR'
+                    );
+                    if (empty($capRes['success'])) {
+                        throw new \RuntimeException($capRes['message'] ?? 'Payment capture failed on gateway.');
+                    }
+
+                    $capturedEntity = $capRes['data'] ?? $entity;
+                    $paymentMetadata = $this->extractRazorpayMetadata($capturedEntity);
+                    $sub->update([
+                        'payment_method'  => $paymentMetadata['payment_method'] ?? $sub->payment_method,
+                        'payment_mode'    => $paymentMetadata['payment_mode'] ?? $sub->payment_mode,
+                        'bank_name'       => $paymentMetadata['bank_name'] ?? $sub->bank_name,
+                        'bank_txn_id'     => $paymentMetadata['bank_txn_id'] ?? $sub->bank_txn_id,
+                        'payment_details' => $paymentMetadata['payment_details'] ?? $sub->payment_details,
+                    ]);
+                }
+
+                return $sub->fresh();
+            });
+        } catch (\Throwable $e) {
+            if ($entity && strtolower((string) ($entity['status'] ?? '')) === 'captured') {
+                $this->razorpayService->createRefund($paymentId, null, [
+                    'reason'          => 'activation_rollback',
+                    'subscription_id' => $subscription->id,
+                ]);
+            }
+            if ($subscription->fresh()?->status === 'pending') {
+                $subscription->update(['status' => 'cancelled', 'payment_status' => 'failed']);
+            }
+            Log::error('Razorpay checkout rolled back: ' . $e->getMessage(), [
+                'user_id'         => $user->id,
+                'subscription_id' => $subscription->id,
+                'order_id'        => $orderId,
+                'payment_id'      => $paymentId,
+            ]);
+            return ['success' => false, 'message' => 'Payment could not be completed and was rolled back.'];
+        }
+
+        PaymentLogger::logActivation('razorpay', $orderId, $paymentId, (float) $activatedSub->amount, $paymentMetadata['payment_method'] ?? 'Razorpay', $paymentMetadata, $user->id, $activatedSub->id);
 
         return ['success' => true, 'subscription' => $activatedSub];
     }
@@ -478,7 +569,7 @@ class PaymentService
         if ($orderId) {
             Subscription::where('gateway_order_id', $orderId)
                 ->where('status', 'pending')
-                ->update(['status' => 'failed', 'payment_status' => 'failed']);
+                ->update(['status' => 'cancelled', 'payment_status' => 'failed']);
         }
 
         return ['success' => true, 'message' => 'Payment failure recorded.'];

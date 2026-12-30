@@ -407,4 +407,117 @@ class PaymentGatewayApiTest extends TestCase
         $this->assertEquals('paid', $sub->payment_status);
         $this->assertEquals($paymentId, $sub->gateway_payment_id);
     }
+
+    public function test_razorpay_order_uses_manual_capture_and_captures_only_after_verification()
+    {
+        $user = User::factory()->create(['status' => 'active']);
+        $plan = Plan::firstOrCreate(['slug' => 'silver-capture'], [
+            'name'          => 'Silver Capture',
+            'monthly_price' => 1.00,
+            'is_active'     => true,
+        ]);
+
+        Http::fake([
+            'https://api.razorpay.com/v1/orders' => Http::response([
+                'id'       => 'order_manual_cap_1',
+                'entity'   => 'order',
+                'amount'   => 100,
+                'currency' => 'INR',
+                'status'   => 'created',
+            ], 200),
+            'https://api.razorpay.com/v1/payments/pay_manual_cap_1' => Http::response([
+                'id'       => 'pay_manual_cap_1',
+                'order_id' => 'order_manual_cap_1',
+                'amount'   => 100,
+                'currency' => 'INR',
+                'status'   => 'authorized',
+                'method'   => 'card',
+            ], 200),
+            'https://api.razorpay.com/v1/payments/pay_manual_cap_1/capture' => Http::response([
+                'id'       => 'pay_manual_cap_1',
+                'order_id' => 'order_manual_cap_1',
+                'amount'   => 100,
+                'currency' => 'INR',
+                'status'   => 'captured',
+                'method'   => 'card',
+            ], 200),
+        ]);
+
+        $orderRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/payment/razorpay/order', [
+            'plan'          => $plan->slug,
+            'billing_cycle' => 'monthly',
+        ]);
+        $orderRes->assertStatus(200);
+
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), '/v1/orders')
+                && ($request->data()['payment_capture'] ?? null) === 0;
+        });
+
+        $sig = hash_hmac('sha256', 'order_manual_cap_1|pay_manual_cap_1', 'rzp_secret_mock456');
+        $verifyRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/payment/razorpay/verify', [
+            'razorpay_order_id'   => 'order_manual_cap_1',
+            'razorpay_payment_id' => 'pay_manual_cap_1',
+            'razorpay_signature'  => $sig,
+        ]);
+
+        $verifyRes->assertStatus(200)->assertJsonPath('status', true);
+        Http::assertSent(function ($request) {
+            return str_contains($request->url(), '/v1/payments/pay_manual_cap_1/capture');
+        });
+    }
+
+    public function test_razorpay_verify_rolls_back_db_transaction_if_capture_fails()
+    {
+        $user = User::factory()->create(['status' => 'active']);
+        $plan = Plan::firstOrCreate(['slug' => 'silver-rollback'], [
+            'name'          => 'Silver Rollback',
+            'monthly_price' => 1.00,
+            'is_active'     => true,
+        ]);
+
+        $sub = Subscription::create([
+            'user_id'          => $user->id,
+            'plan_id'          => $plan->id,
+            'plan_name'        => 'Silver Rollback',
+            'plan'             => 'silver-rollback',
+            'amount'           => 1.00,
+            'amount_paise'     => 100,
+            'currency'         => 'INR',
+            'billing_cycle'    => 'monthly',
+            'duration_days'    => 30,
+            'status'           => 'pending',
+            'payment_status'   => 'pending',
+            'payment_gateway'  => 'razorpay',
+            'gateway_order_id' => 'order_rollback_1',
+        ]);
+
+        Http::fake([
+            'https://api.razorpay.com/v1/payments/pay_rollback_1' => Http::response([
+                'id'       => 'pay_rollback_1',
+                'order_id' => 'order_rollback_1',
+                'amount'   => 100,
+                'currency' => 'INR',
+                'status'   => 'authorized',
+                'method'   => 'card',
+            ], 200),
+            'https://api.razorpay.com/v1/payments/pay_rollback_1/capture' => Http::response([
+                'error' => ['description' => 'Gateway capture declined'],
+            ], 400),
+        ]);
+
+        $sig = hash_hmac('sha256', 'order_rollback_1|pay_rollback_1', 'rzp_secret_mock456');
+        $verifyRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/payment/razorpay/verify', [
+            'subscription_id'     => $sub->id,
+            'razorpay_order_id'   => 'order_rollback_1',
+            'razorpay_payment_id' => 'pay_rollback_1',
+            'razorpay_signature'  => $sig,
+        ]);
+
+        $verifyRes->assertStatus(400)->assertJsonPath('status', false);
+        $sub->refresh();
+        $this->assertNotEquals('active', $sub->status);
+        $this->assertEquals('failed', $sub->payment_status);
+        $this->assertDatabaseMissing('subscription_payments', ['transaction_id' => 'pay_rollback_1']);
+    }
 }

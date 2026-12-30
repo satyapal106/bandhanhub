@@ -129,7 +129,7 @@ class SubscriptionController extends Controller
                     'plan_name' => $planRecord->name,
                     'cycle'     => $cycle,
                 ],
-                true
+                false
             );
             if (!empty($orderRes['success'])) {
                 $gatewayOrderId = $orderRes['order_id'];
@@ -349,7 +349,7 @@ class SubscriptionController extends Controller
             'cycle'     => $cycle,
         ];
 
-        $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, true);
+        $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, false);
         if (!$orderResult['success']) {
             return response()->json([
                 'status'  => false,

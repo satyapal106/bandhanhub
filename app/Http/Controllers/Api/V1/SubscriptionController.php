@@ -192,7 +192,7 @@ class SubscriptionController extends Controller
                 'plan_slug' => $planRecord->slug,
                 'platform'  => 'mobile_app',
             ];
-            $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, true);
+            $orderResult = $this->razorpayService->createOrder($amount, $receipt, $notes, false);
             if (!empty($orderResult['success']) && !empty($orderResult['order_id'])) {
                 $gatewayOrderId = $orderResult['order_id'];
             }
