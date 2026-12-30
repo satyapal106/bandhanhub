@@ -46,9 +46,19 @@ class RazorpayService
     public function __construct()
     {
         $dbSettings = class_exists(\App\Models\SiteSetting::class) ? \App\Models\SiteSetting::get('payment_settings', []) : [];
-        $this->key           = !empty($dbSettings['razorpay_key']) ? (string) $dbSettings['razorpay_key'] : (string) config('services.razorpay.key', '');
-        $this->secret        = !empty($dbSettings['razorpay_secret']) ? (string) $dbSettings['razorpay_secret'] : (string) config('services.razorpay.secret', '');
-        $this->webhookSecret = !empty($dbSettings['razorpay_webhook_secret']) ? (string) $dbSettings['razorpay_webhook_secret'] : config('services.razorpay.webhook_secret');
+        if (!is_array($dbSettings)) {
+            $dbSettings = [];
+        }
+        $dbKey    = trim((string) ($dbSettings['razorpay_key'] ?? ''));
+        $dbSecret = trim((string) ($dbSettings['razorpay_secret'] ?? ''));
+
+        $this->key           = $dbKey !== '' ? $dbKey : trim((string) config('services.razorpay.key', ''));
+        $this->secret        = $dbSecret !== '' ? $dbSecret : trim((string) config('services.razorpay.secret', ''));
+        $dbWebhookSecret     = trim((string) ($dbSettings['razorpay_webhook_secret'] ?? ''));
+        $cfgWebhookSecret    = config('services.razorpay.webhook_secret');
+        $this->webhookSecret = $dbWebhookSecret !== ''
+            ? $dbWebhookSecret
+            : ($cfgWebhookSecret !== null ? trim((string) $cfgWebhookSecret) : null);
         $this->baseUrl       = rtrim((string) config('services.razorpay.base_url', 'https://api.razorpay.com/v1'), '/');
         $this->sslVerify     = (bool) config('services.razorpay.ssl_verify', false);
     }
@@ -530,12 +540,17 @@ class RazorpayService
      */
     public function verifyPaymentSignature(?string $orderId, ?string $paymentId, ?string $signature): bool
     {
-        if (empty($orderId) || empty($paymentId) || empty($signature) || empty($this->secret)) {
+        $orderId   = trim((string) $orderId);
+        $paymentId = trim((string) $paymentId);
+        $signature = trim((string) $signature);
+        $secret    = trim((string) $this->secret);
+
+        if ($orderId === '' || $paymentId === '' || $signature === '' || $secret === '') {
             return false;
         }
 
-        $expected = hash_hmac('sha256', $orderId . '|' . $paymentId, $this->secret);
-        return hash_equals($expected, $signature);
+        $expected = hash_hmac('sha256', $orderId . '|' . $paymentId, $secret);
+        return hash_equals($expected, $signature) || hash_equals($expected, strtolower($signature));
     }
 
     /**
@@ -545,14 +560,15 @@ class RazorpayService
      */
     public function verifyWebhookSignature(string $rawBody, ?string $signature, ?string $secret = null): bool
     {
-        $secret = $secret ?: $this->webhookSecret;
+        $secret    = trim((string) ($secret ?: $this->webhookSecret));
+        $signature = trim((string) $signature);
 
-        if (empty($signature) || empty($secret) || empty($rawBody)) {
+        if ($signature === '' || $secret === '' || $rawBody === '') {
             return false;
         }
 
         $expected = hash_hmac('sha256', $rawBody, $secret);
-        return hash_equals($expected, $signature);
+        return hash_equals($expected, $signature) || hash_equals($expected, strtolower($signature));
     }
 
     // ─────────────────────────────────────────────────────────────────────────

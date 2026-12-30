@@ -534,22 +534,38 @@ class SubscriptionController extends Controller
 
         /** @var Subscription $subscription */
         $subscription = $result['subscription'];
+        $latestPayment = $subscription->payments()->latest('id')->first();
+        $invoiceNumber = $latestPayment?->invoice_number
+            ?: ('INV-' . date('Ymd') . '-' . str_pad((string) $subscription->id, 5, '0', STR_PAD_LEFT));
 
         return response()->json([
             'status'  => true,
             'message' => 'Payment verified and subscription activated successfully!',
             'data'    => [
-                'is_premium'   => true,
-                'subscription' => [
-                    'id'             => $subscription->id,
-                    'plan_name'      => $subscription->plan_name,
-                    'plan_slug'      => $subscription->plan,
-                    'amount'         => (float) $subscription->amount,
-                    'billing_cycle'  => $subscription->billing_cycle,
-                    'status'         => $subscription->status,
-                    'starts_at'      => $subscription->starts_at?->toIso8601String(),
-                    'expires_at'     => $subscription->expires_at?->toIso8601String(),
-                    'days_remaining' => $subscription->daysRemaining(),
+                'is_premium'          => true,
+                'receipt_number'      => $invoiceNumber,
+                'invoice_number'      => $invoiceNumber,
+                'transaction_id'      => $latestPayment?->transaction_id ?: $subscription->gateway_payment_id,
+                'razorpay_payment_id' => $subscription->gateway_payment_id,
+                'razorpay_order_id'   => $subscription->gateway_order_id,
+                'method'              => $subscription->payment_method,
+                'paid_at'             => ($latestPayment?->paid_at ?: $subscription->starts_at)?->toIso8601String(),
+                'subscription'        => [
+                    'id'                 => $subscription->id,
+                    'plan_name'          => $subscription->plan_name,
+                    'plan_slug'          => $subscription->plan,
+                    'amount'             => (float) $subscription->amount,
+                    'billing_cycle'      => $subscription->billing_cycle,
+                    'duration_days'      => (int) ($subscription->duration_days ?? 30),
+                    'status'             => $subscription->status,
+                    'payment_method'     => $subscription->payment_method,
+                    'gateway_order_id'   => $subscription->gateway_order_id,
+                    'gateway_payment_id' => $subscription->gateway_payment_id,
+                    'invoice_number'     => $invoiceNumber,
+                    'receipt_number'     => $invoiceNumber,
+                    'starts_at'          => $subscription->starts_at?->toIso8601String(),
+                    'expires_at'         => $subscription->expires_at?->toIso8601String(),
+                    'days_remaining'     => $subscription->daysRemaining(),
                 ],
             ],
         ]);

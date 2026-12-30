@@ -169,13 +169,13 @@ class AdminPaymentGatewayController extends Controller
 
         $updatedSettings = [
             'active_gateway'          => $activeGateway,
-            'razorpay_key'            => trim((string) $request->input('razorpay_key', $currentSettings['razorpay_key'] ?? '')),
-            'razorpay_secret'         => trim((string) $request->input('razorpay_secret', $currentSettings['razorpay_secret'] ?? '')),
-            'razorpay_webhook_secret' => trim((string) $request->input('razorpay_webhook_secret', $currentSettings['razorpay_webhook_secret'] ?? '')),
+            'razorpay_key'            => $request->filled('razorpay_key') ? trim((string) $request->input('razorpay_key')) : trim((string) ($currentSettings['razorpay_key'] ?? '')),
+            'razorpay_secret'         => $request->filled('razorpay_secret') ? trim((string) $request->input('razorpay_secret')) : trim((string) ($currentSettings['razorpay_secret'] ?? '')),
+            'razorpay_webhook_secret' => $request->filled('razorpay_webhook_secret') ? trim((string) $request->input('razorpay_webhook_secret')) : trim((string) ($currentSettings['razorpay_webhook_secret'] ?? '')),
             'razorpay_mode'           => $request->input('razorpay_mode', $currentSettings['razorpay_mode'] ?? 'test'),
-            'paytm_mid'               => trim((string) $request->input('paytm_mid', $currentSettings['paytm_mid'] ?? '')),
-            'paytm_merchant_key'      => trim((string) $request->input('paytm_merchant_key', $currentSettings['paytm_merchant_key'] ?? '')),
-            'paytm_website'           => trim((string) $request->input('paytm_website', $currentSettings['paytm_website'] ?? 'WEBSTAGING')),
+            'paytm_mid'               => $request->filled('paytm_mid') ? trim((string) $request->input('paytm_mid')) : trim((string) ($currentSettings['paytm_mid'] ?? '')),
+            'paytm_merchant_key'      => $request->filled('paytm_merchant_key') ? trim((string) $request->input('paytm_merchant_key')) : trim((string) ($currentSettings['paytm_merchant_key'] ?? '')),
+            'paytm_website'           => $request->filled('paytm_website') ? trim((string) $request->input('paytm_website')) : trim((string) ($currentSettings['paytm_website'] ?? 'WEBSTAGING')),
             'paytm_environment'       => $request->input('paytm_environment', $currentSettings['paytm_environment'] ?? 'staging'),
         ];
 

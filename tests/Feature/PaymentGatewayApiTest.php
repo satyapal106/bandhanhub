@@ -343,4 +343,68 @@ class PaymentGatewayApiTest extends TestCase
             'status'           => 'pending',
         ]);
     }
+
+    public function test_razorpay_verify_api_activates_subscription_and_returns_receipt_fields()
+    {
+        $user = User::factory()->create(['status' => 'active']);
+        $plan = Plan::firstOrCreate(['slug' => 'silver'], [
+            'name'          => 'Silver',
+            'monthly_price' => 1.00,
+            'is_active'     => true,
+        ]);
+
+        $orderId   = 'order_rzp_verify_1';
+        $paymentId = 'pay_rzp_verify_1';
+        $signature = hash_hmac('sha256', $orderId . '|' . $paymentId, 'rzp_secret_mock456');
+
+        $sub = Subscription::create([
+            'user_id'          => $user->id,
+            'plan_id'          => $plan->id,
+            'plan_name'        => 'Silver',
+            'plan'             => 'silver',
+            'amount'           => 1.00,
+            'amount_paise'     => 100,
+            'currency'         => 'INR',
+            'billing_cycle'    => 'monthly',
+            'duration_days'    => 30,
+            'status'           => 'pending',
+            'payment_status'   => 'pending',
+            'payment_gateway'  => 'razorpay',
+            'gateway_order_id' => $orderId,
+        ]);
+
+        Http::fake([
+            "https://api.razorpay.com/v1/payments/{$paymentId}" => Http::response([
+                'id'       => $paymentId,
+                'order_id' => $orderId,
+                'amount'   => 100,
+                'currency' => 'INR',
+                'status'   => 'captured',
+                'method'   => 'upi',
+                'vpa'      => 'user@okicici',
+            ], 200),
+        ]);
+
+        // Even if client sends plan_id instead of subscription_id, lookup falls back to gateway_order_id for this user
+        $res = $this->actingAs($user, 'sanctum')->postJson('/api/v1/payment/razorpay/verify', [
+            'subscription_id'     => $plan->id,
+            'razorpay_order_id'   => $orderId,
+            'razorpay_payment_id' => $paymentId,
+            'razorpay_signature'  => $signature,
+        ]);
+
+        $res->assertStatus(200);
+        $res->assertJsonPath('status', true);
+        $res->assertJsonPath('data.is_premium', true);
+        $res->assertJsonPath('data.razorpay_order_id', $orderId);
+        $res->assertJsonPath('data.razorpay_payment_id', $paymentId);
+        $res->assertJsonPath('data.method', 'UPI');
+        $res->assertJsonPath('data.subscription.status', 'active');
+        $this->assertNotEmpty($res->json('data.receipt_number'));
+
+        $sub->refresh();
+        $this->assertEquals('active', $sub->status);
+        $this->assertEquals('paid', $sub->payment_status);
+        $this->assertEquals($paymentId, $sub->gateway_payment_id);
+    }
 }

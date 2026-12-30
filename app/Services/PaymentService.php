@@ -64,31 +64,56 @@ class PaymentService
      */
     public function processCheckoutSuccess(User $user, ?int $subscriptionId, ?string $paymentId, ?string $orderId, ?string $signature): array
     {
+        $paymentId = trim((string) $paymentId);
+        $orderId   = trim((string) $orderId);
+        $signature = trim((string) $signature);
+
         // 1. Fail closed on missing payment credentials/tokens
-        if (empty($paymentId) || empty($orderId) || empty($signature)) {
+        if ($paymentId === '' || $orderId === '' || $signature === '') {
             Log::warning('Checkout success rejected: Missing payment verification tokens.', [
                 'user_id' => $user->id,
-                'has_payment_id' => !empty($paymentId),
-                'has_order_id' => !empty($orderId),
-                'has_signature' => !empty($signature),
+                'has_payment_id' => $paymentId !== '',
+                'has_order_id' => $orderId !== '',
+                'has_signature' => $signature !== '',
             ]);
             return ['success' => false, 'message' => 'Invalid payment verification details.'];
         }
 
-        // 2. Strict Signature Verification
+        // 2. Idempotency fast-path: If webhook already verified and activated this exact order & payment
+        $alreadyActive = Subscription::where('user_id', $user->id)
+            ->where('gateway_order_id', $orderId)
+            ->where('gateway_payment_id', $paymentId)
+            ->where('status', 'active')
+            ->first();
+        if ($alreadyActive) {
+            return ['success' => true, 'subscription' => $alreadyActive, 'message' => 'Subscription already active.'];
+        }
+
+        // 3. Strict Signature Verification
         if (!$this->verifyPaymentSignature($orderId, $paymentId, $signature)) {
             Log::warning('Razorpay payment signature verification failed.', [
-                'user_id' => $user->id,
-                'order_id' => $orderId,
+                'user_id'         => $user->id,
+                'order_id'        => $orderId,
+                'payment_id'      => $paymentId,
+                'subscription_id' => $subscriptionId,
+                'has_secret'      => trim((string) $this->razorpayService->getSecret()) !== '',
+                'key_prefix'      => substr(trim((string) $this->razorpayService->getKey()), 0, 12),
             ]);
             return ['success' => false, 'message' => 'Payment signature verification failed.'];
         }
 
-        // 3. Strict Subscription Retrieval: Match strictly by subscriptionId or gateway_order_id
+        // 4. Strict Subscription Retrieval: Match strictly by gateway_order_id (+ optional subscriptionId)
+        $subscription = null;
         if ($subscriptionId) {
-            $subscription = Subscription::where('id', $subscriptionId)->where('user_id', $user->id)->first();
-        } else {
-            $subscription = Subscription::where('gateway_order_id', $orderId)->where('user_id', $user->id)->first();
+            $subscription = Subscription::where('id', $subscriptionId)
+                ->where('user_id', $user->id)
+                ->where('gateway_order_id', $orderId)
+                ->first();
+        }
+        if (!$subscription) {
+            $subscription = Subscription::where('gateway_order_id', $orderId)
+                ->where('user_id', $user->id)
+                ->first();
         }
 
         if (!$subscription) {

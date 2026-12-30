@@ -774,13 +774,21 @@ class PaymentApiController extends Controller
         }
 
         $subscription = $result['subscription'];
+        $formattedSub = $this->formatSubscription($subscription);
 
         return response()->json([
             'status'  => true,
             'message' => 'Razorpay payment verified and subscription activated successfully!',
             'data'    => [
-                'is_premium'   => true,
-                'subscription' => $this->formatSubscription($subscription),
+                'is_premium'          => true,
+                'receipt_number'      => $formattedSub['receipt_number'],
+                'invoice_number'      => $formattedSub['invoice_number'],
+                'transaction_id'      => $formattedSub['transaction_id'],
+                'razorpay_payment_id' => $formattedSub['gateway_payment_id'],
+                'razorpay_order_id'   => $formattedSub['gateway_order_id'],
+                'method'              => $formattedSub['payment_method'],
+                'paid_at'             => $formattedSub['paid_at'],
+                'subscription'        => $formattedSub,
             ],
         ]);
     }
@@ -981,22 +989,36 @@ class PaymentApiController extends Controller
 
     protected function formatSubscription(Subscription $sub): array
     {
+        $latestPayment = $sub->payments()->latest('id')->first();
+        $invoiceNumber = $latestPayment?->invoice_number
+            ?: ('INV-' . date('Ymd') . '-' . str_pad((string) $sub->id, 5, '0', STR_PAD_LEFT));
+        $transactionId = $latestPayment?->transaction_id ?: $sub->gateway_payment_id;
+        $paidAt = ($latestPayment?->paid_at ?: $sub->starts_at)?->toIso8601String();
+
         return [
-            'id'             => $sub->id,
-            'plan_id'        => $sub->plan_id,
-            'plan_name'      => $sub->plan_name,
-            'plan_slug'      => $sub->plan,
-            'amount'         => (float)$sub->amount,
-            'currency'       => $sub->currency ?? 'INR',
-            'billing_cycle'  => $sub->billing_cycle,
-            'status'         => $sub->status,
-            'payment_status' => $sub->payment_status ?? ($sub->status === 'active' ? 'paid' : $sub->status),
-            'payment_method' => $sub->payment_method,
-            'payment_mode'   => $sub->payment_mode,
-            'bank_name'      => $sub->bank_name,
-            'starts_at'      => $sub->starts_at?->toIso8601String(),
-            'expires_at'     => $sub->expires_at?->toIso8601String(),
-            'days_remaining' => $sub->daysRemaining(),
+            'id'                 => $sub->id,
+            'plan_id'            => $sub->plan_id,
+            'plan_name'          => $sub->plan_name,
+            'plan_slug'          => $sub->plan,
+            'amount'             => (float)$sub->amount,
+            'currency'           => $sub->currency ?? 'INR',
+            'billing_cycle'      => $sub->billing_cycle,
+            'duration_days'      => (int) ($sub->duration_days ?? 30),
+            'status'             => $sub->status,
+            'payment_status'     => $sub->payment_status ?? ($sub->status === 'active' ? 'paid' : $sub->status),
+            'payment_gateway'    => $sub->payment_gateway,
+            'payment_method'     => $sub->payment_method,
+            'payment_mode'       => $sub->payment_mode,
+            'bank_name'          => $sub->bank_name,
+            'gateway_order_id'   => $sub->gateway_order_id,
+            'gateway_payment_id' => $sub->gateway_payment_id,
+            'transaction_id'     => $transactionId,
+            'invoice_number'     => $invoiceNumber,
+            'receipt_number'     => $invoiceNumber,
+            'paid_at'            => $paidAt,
+            'starts_at'          => $sub->starts_at?->toIso8601String(),
+            'expires_at'         => $sub->expires_at?->toIso8601String(),
+            'days_remaining'     => $sub->daysRemaining(),
         ];
     }
 
