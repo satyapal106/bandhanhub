@@ -53,16 +53,22 @@ class InterestController extends Controller
         }
 
         if (!$authUser->isAdmin()) {
-            $query->whereHas('sender', fn($q) => $q->excludeAdmins())
-                  ->whereHas('receiver', fn($q) => $q->excludeAdmins());
+            $query->whereHas('sender', fn($q) => $q->operableMembers())
+                  ->whereHas('receiver', fn($q) => $q->operableMembers());
+        } else {
+            $query->whereHas('sender', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true))
+                  ->whereHas('receiver', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true));
         }
 
         $interests = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(15);
 
         $excludeAdminParticipants = function ($q) use ($authUser) {
             if (!$authUser->isAdmin()) {
-                $q->whereHas('sender', fn($sq) => $sq->excludeAdmins())
-                  ->whereHas('receiver', fn($rq) => $rq->excludeAdmins());
+                $q->whereHas('sender', fn($sq) => $sq->operableMembers())
+                  ->whereHas('receiver', fn($rq) => $rq->operableMembers());
+            } else {
+                $q->whereHas('sender', fn($sq) => $sq->whereNull('deleted_at')->where('status', 'active')->where('is_active', true))
+                  ->whereHas('receiver', fn($rq) => $rq->whereNull('deleted_at')->where('status', 'active')->where('is_active', true));
             }
         };
 
@@ -92,7 +98,10 @@ class InterestController extends Controller
         $visibilityService = app(ProfileVisibilityService::class);
         $items = collect($interests->items())->map(function (Interest $interest) use ($authUser, $visibilityService) {
             $otherUser = $interest->sender_id === $authUser->id ? $interest->receiver : $interest->sender;
-            $otherId = $otherUser?->id;
+            if (!$otherUser || !$otherUser->isOperable() || strtolower(trim((string) $otherUser->name)) === 'deleted user') {
+                return null;
+            }
+            $otherId = $otherUser->id;
             $isMutuallyAccepted = $otherId ? $authUser->hasMutualAcceptanceWith($otherId) : false;
             $reverseInterest = $otherId
                 ? Interest::where('sender_id', $interest->sender_id === $authUser->id ? $otherId : $authUser->id)
@@ -124,7 +133,7 @@ class InterestController extends Controller
                     'profile'             => $maskedProfile,
                 ], $privacyFlags) : null,
             ];
-        });
+        })->filter()->values();
 
         return response()->json([
             'status' => true,

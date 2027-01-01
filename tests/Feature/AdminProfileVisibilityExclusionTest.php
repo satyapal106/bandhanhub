@@ -212,4 +212,49 @@ class AdminProfileVisibilityExclusionTest extends TestCase
         $convRes = $this->actingAs($this->member, 'sanctum')->getJson('/api/v1/conversations')->assertOk();
         $this->assertSame([$this->femaleMember->id], collect($convRes->json('data.conversations'))->pluck('recipient.id')->all());
     }
+
+    public function test_deleted_and_inactive_users_are_omitted_from_conversations_interests_favorites_and_visitors(): void
+    {
+        $deletedPartner = User::factory()->create([
+            'name'      => 'Deleted User',
+            'gender'    => 'female',
+            'role'      => 'user',
+            'status'    => 'deleted',
+            'is_active' => false,
+        ]);
+        $deletedPartner->delete();
+
+        $deactivatedPartner = User::factory()->create([
+            'name'      => 'Paused Account',
+            'gender'    => 'female',
+            'role'      => 'user',
+            'status'    => 'deactivated',
+            'is_active' => false,
+        ]);
+
+        Conversation::create([
+            'user_one_id' => min($this->member->id, $deletedPartner->id),
+            'user_two_id' => max($this->member->id, $deletedPartner->id),
+        ]);
+        Conversation::create([
+            'user_one_id' => min($this->member->id, $deactivatedPartner->id),
+            'user_two_id' => max($this->member->id, $deactivatedPartner->id),
+        ]);
+
+        Interest::create(['sender_id' => $deletedPartner->id, 'receiver_id' => $this->member->id, 'status' => 'pending']);
+        Favorite::create(['user_id' => $this->member->id, 'favorite_user_id' => $deletedPartner->id]);
+        ProfileVisitor::create(['profile_owner_id' => $this->member->id, 'visitor_id' => $deletedPartner->id]);
+
+        $convRes = $this->actingAs($this->member, 'sanctum')->getJson('/api/v1/conversations')->assertOk();
+        $this->assertEmpty($convRes->json('data.conversations'));
+
+        $intRes = $this->actingAs($this->member, 'sanctum')->getJson('/api/v1/interests?type=received')->assertOk();
+        $this->assertEmpty($intRes->json('data.interests'));
+
+        $favRes = $this->actingAs($this->member, 'sanctum')->getJson('/api/v1/favorites')->assertOk();
+        $this->assertEmpty($favRes->json('data.favorites'));
+
+        $visRes = $this->actingAs($this->member, 'sanctum')->getJson('/api/v1/visitors')->assertOk();
+        $this->assertEmpty($visRes->json('data.visitors'));
+    }
 }

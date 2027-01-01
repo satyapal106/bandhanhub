@@ -556,6 +556,15 @@ class User extends Authenticatable
             });
     }
 
+    public function scopeOperableMembers($query)
+    {
+        return $query->where('status', 'active')
+                     ->where('is_active', true)
+                     ->whereNull('deleted_at')
+                     ->whereRaw("LOWER(TRIM(COALESCE(name, ''))) != 'deleted user'")
+                     ->excludeAdmins();
+    }
+
     public function scopeActiveAndApproved($query)
     {
         return $query->where('status', 'active')

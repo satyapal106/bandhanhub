@@ -24,7 +24,9 @@ class FavoriteController extends Controller
             ->where('user_id', $authUser->id);
 
         if (!$authUser->isAdmin()) {
-            $favoritesQuery->whereHas('favoriteUser', fn($q) => $q->excludeAdmins()->whereNull('deleted_at'));
+            $favoritesQuery->whereHas('favoriteUser', fn($q) => $q->operableMembers());
+        } else {
+            $favoritesQuery->whereHas('favoriteUser', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true));
         }
 
         $favorites = $favoritesQuery
@@ -34,6 +36,9 @@ class FavoriteController extends Controller
         $visibilityService = app(ProfileVisibilityService::class);
         $items = collect($favorites->items())->map(function (Favorite $favorite) use ($authUser, $visibilityService) {
             $favUser = $favorite->favoriteUser;
+            if (!$favUser || !$favUser->isOperable() || strtolower(trim((string) $favUser->name)) === 'deleted user') {
+                return null;
+            }
             $privacyFlags = $favUser ? $visibilityService->getPrivacyFlagsForViewer($authUser, $favUser) : [];
             $maskedProfile = ($favUser && $favUser->profile)
                 ? $visibilityService->maskProfileFields($authUser, $favUser, $favUser->profile->toArray())
@@ -52,7 +57,7 @@ class FavoriteController extends Controller
                     'profile'             => $maskedProfile,
                 ], $privacyFlags) : null,
             ];
-        });
+        })->filter()->values();
 
         return response()->json([
             'status' => true,

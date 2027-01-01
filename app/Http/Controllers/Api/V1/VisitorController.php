@@ -24,7 +24,9 @@ class VisitorController extends Controller
             ->where('profile_owner_id', $authUser->id);
 
         if (!$authUser->isAdmin()) {
-            $visitorsQuery->whereHas('visitor', fn($q) => $q->excludeAdmins());
+            $visitorsQuery->whereHas('visitor', fn($q) => $q->operableMembers());
+        } else {
+            $visitorsQuery->whereHas('visitor', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true));
         }
 
         $visitors = (clone $visitorsQuery)
@@ -34,6 +36,9 @@ class VisitorController extends Controller
         $visibilityService = app(ProfileVisibilityService::class);
         $items = collect($visitors->items())->map(function (ProfileVisitor $visit) use ($authUser, $visibilityService) {
             $visitorUser = $visit->visitor;
+            if (!$visitorUser || !$visitorUser->isOperable() || strtolower(trim((string) $visitorUser->name)) === 'deleted user') {
+                return null;
+            }
             $privacyFlags = $visitorUser ? $visibilityService->getPrivacyFlagsForViewer($authUser, $visitorUser) : [];
             $maskedProfile = ($visitorUser && $visitorUser->profile)
                 ? $visibilityService->maskProfileFields($authUser, $visitorUser, $visitorUser->profile->toArray())
@@ -52,7 +57,7 @@ class VisitorController extends Controller
                     'profile'             => $maskedProfile,
                 ], $privacyFlags) : null,
             ];
-        });
+        })->filter()->values();
 
         return response()->json([
             'status' => true,

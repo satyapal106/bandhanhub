@@ -42,8 +42,12 @@ class ChatController extends Controller
 
         if (!$authUser->isAdmin()) {
             $conversationsQuery
-                ->whereHas('userOne', fn($q) => $q->excludeAdmins())
-                ->whereHas('userTwo', fn($q) => $q->excludeAdmins());
+                ->whereHas('userOne', fn($q) => $q->operableMembers())
+                ->whereHas('userTwo', fn($q) => $q->operableMembers());
+        } else {
+            $conversationsQuery
+                ->whereHas('userOne', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true))
+                ->whereHas('userTwo', fn($q) => $q->whereNull('deleted_at')->where('status', 'active')->where('is_active', true));
         }
 
         $conversations = $conversationsQuery
@@ -152,7 +156,13 @@ class ChatController extends Controller
             $acceptedSet
         ) {
             $otherUser = $conv->otherUser($authUser->id);
-            $otherId = $otherUser?->id ? (int) $otherUser->id : 0;
+            if (!$otherUser || !$otherUser->isOperable() || strtolower(trim((string) $otherUser->name)) === 'deleted user') {
+                return null;
+            }
+            if (!$isAuthAdmin && $otherUser->isAdmin()) {
+                return null;
+            }
+            $otherId = (int) $otherUser->id;
             $isBlocked = $otherId > 0 && isset($blockedSet[$otherId]);
             $isMutuallyAccepted = $otherId > 0 && isset($acceptedSet[$otherId]);
 
@@ -225,7 +235,7 @@ class ChatController extends Controller
                     'last_seen_at' => $otherUser->last_seen_at?->toIso8601String(),
                 ], $photoMeta) : null,
             ];
-        });
+        })->filter()->values();
 
         return response()->json([
             'status'                => true,
