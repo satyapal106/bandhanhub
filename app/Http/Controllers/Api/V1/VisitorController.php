@@ -20,8 +20,14 @@ class VisitorController extends Controller
         /** @var User $authUser */
         $authUser = $request->user();
 
-        $visitors = ProfileVisitor::with(['visitor.profile', 'visitor.primaryPhoto'])
-            ->where('profile_owner_id', $authUser->id)
+        $visitorsQuery = ProfileVisitor::with(['visitor.profile', 'visitor.primaryPhoto'])
+            ->where('profile_owner_id', $authUser->id);
+
+        if (!$authUser->isAdmin()) {
+            $visitorsQuery->whereHas('visitor', fn($q) => $q->excludeAdmins());
+        }
+
+        $visitors = (clone $visitorsQuery)
             ->orderByDesc('updated_at')
             ->paginate(15);
 
@@ -52,7 +58,7 @@ class VisitorController extends Controller
             'status' => true,
             'data'   => [
                 'visitors'     => $items,
-                'total_visits' => ProfileVisitor::where('profile_owner_id', $authUser->id)->count(),
+                'total_visits' => $visitorsQuery->count(),
                 'current_page' => $visitors->currentPage(),
                 'last_page'    => $visitors->lastPage(),
                 'total'        => $visitors->total(),

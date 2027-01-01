@@ -583,6 +583,8 @@ class PaymentApiController extends Controller
                 'subscription_id'  => $subscription->id,
                 'gateway_order_id' => $gatewayOrderId,
                 'order_id'         => $gatewayOrderId,
+                'billing_cycle'    => $cycle,
+                'duration_days'    => $days,
                 'amount'           => $amount,
                 'amount_paise'     => $amountPaise,
                 'currency'         => 'INR',

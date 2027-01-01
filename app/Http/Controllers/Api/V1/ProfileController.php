@@ -115,7 +115,7 @@ class ProfileController extends Controller
             'photos' => fn($q) => $q->where('is_approved', true)->orderBy('sort_order'),
         ])->find($id);
 
-        if (!$targetUser || !$targetUser->isOperable()) {
+        if (!$targetUser || !$targetUser->isOperable() || ($targetUser->isAdmin() && $authUser->id !== $targetUser->id && !$authUser->isAdmin())) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Profile not found or is no longer active.',
@@ -153,8 +153,8 @@ class ProfileController extends Controller
         $interest = $sentInterest ?? $receivedInterest;
         $isFavorited = $authUser->hasFavorited($targetUser->id);
 
-        // Record profile visit if not self
-        if ($authUser->id !== $targetUser->id) {
+        // Record profile visit if not self and viewer is not an admin
+        if ($authUser->id !== $targetUser->id && !$authUser->isAdmin()) {
             DB::table('profile_visitors')->updateOrInsert(
                 ['profile_owner_id' => $targetUser->id, 'visitor_id' => $authUser->id],
                 ['updated_at' => now(), 'created_at' => now()]
@@ -1511,7 +1511,7 @@ class ProfileController extends Controller
         $authUser = $request->user();
 
         $targetUser = User::find($id);
-        if (!$targetUser || !$targetUser->isOperable()) {
+        if (!$targetUser || !$targetUser->isOperable() || ($targetUser->isAdmin() && $authUser->id !== $targetUser->id && !$authUser->isAdmin())) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Profile not found or is no longer active.',
@@ -1578,6 +1578,9 @@ class ProfileController extends Controller
         $targetUser = $photo->user;
         $visibilityService = app(ProfileVisibilityService::class);
         $viewer = $visibilityService->resolveViewerFromStreamRequest($request, $targetUser);
+        if ($targetUser->isAdmin() && (!$viewer || ($viewer->id !== $targetUser->id && !$viewer->isAdmin()))) {
+            return response()->json(['status' => false, 'message' => 'Photo not found.'], 404);
+        }
         $canView = $visibilityService->canViewPhotos($viewer, $targetUser);
         $photoAccess = $visibilityService->getPhotoAccess($viewer, $targetUser);
 
@@ -1628,6 +1631,9 @@ class ProfileController extends Controller
 
         $visibilityService = app(ProfileVisibilityService::class);
         $viewer = $visibilityService->resolveViewerFromStreamRequest($request, $targetUser);
+        if ($targetUser->isAdmin() && (!$viewer || ($viewer->id !== $targetUser->id && !$viewer->isAdmin()))) {
+            return response()->json(['status' => false, 'message' => 'User not found.'], 404);
+        }
         $canView = $visibilityService->canViewPhotos($viewer, $targetUser);
         $photoAccess = $visibilityService->getPhotoAccess($viewer, $targetUser);
 

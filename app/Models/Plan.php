@@ -317,8 +317,8 @@ class Plan extends Model
         $days = self::STANDARD_CYCLE_DAYS[$cycle];
         $amount = (float) ($this->{$cycle . '_price'} ?? 0);
 
-        if ($amount <= 0 && $cycle !== 'monthly') {
-            $amount = (float) ($this->monthly_price ?? 0);
+        if (!$this->isFreePlan() && $amount <= 0) {
+            return null;
         }
 
         return [

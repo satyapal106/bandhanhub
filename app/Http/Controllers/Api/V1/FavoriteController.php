@@ -20,8 +20,14 @@ class FavoriteController extends Controller
         /** @var User $authUser */
         $authUser = $request->user();
 
-        $favorites = Favorite::with(['favoriteUser.profile', 'favoriteUser.primaryPhoto'])
-            ->where('user_id', $authUser->id)
+        $favoritesQuery = Favorite::with(['favoriteUser.profile', 'favoriteUser.primaryPhoto'])
+            ->where('user_id', $authUser->id);
+
+        if (!$authUser->isAdmin()) {
+            $favoritesQuery->whereHas('favoriteUser', fn($q) => $q->excludeAdmins()->whereNull('deleted_at'));
+        }
+
+        $favorites = $favoritesQuery
             ->latest()
             ->paginate(15);
 
@@ -76,7 +82,7 @@ class FavoriteController extends Controller
         }
 
         $targetUser = User::find($userId);
-        if (!$targetUser || !$targetUser->isOperable()) {
+        if (!$targetUser || !$targetUser->isOperable() || $targetUser->isAdmin()) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Target profile is not available.',

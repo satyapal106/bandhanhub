@@ -170,7 +170,7 @@ class SubscriptionController extends Controller
         }
 
         $resolved = $planRecord->resolveBillingOption($request->billing_cycle);
-        if (!$resolved) {
+        if (!$resolved || ($resolved['amount'] <= 0 && !$planRecord->isFreePlan())) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Selected billing cycle is invalid for this plan.',
@@ -228,6 +228,8 @@ class SubscriptionController extends Controller
             'data'    => [
                 'subscription_id'  => $subscription->id,
                 'gateway_order_id' => $gatewayOrderId,
+                'billing_cycle'    => $cycle,
+                'duration_days'    => $days,
                 'amount'           => $amount,
                 'amount_paise'     => $amountPaise,
                 'currency'         => 'INR',

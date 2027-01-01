@@ -59,7 +59,14 @@ class Subscription extends Model
 
     public function daysRemaining(): int
     {
-        return max(0, (int) now()->diffInDays($this->expires_at, false));
+        if (!$this->expires_at) {
+            return 0;
+        }
+        $seconds = now()->diffInSeconds($this->expires_at, false);
+        if ($seconds <= 0) {
+            return 0;
+        }
+        return (int) ceil($seconds / 86400);
     }
 
     public function getFormattedPaymentMethodAttribute(): string

@@ -29,7 +29,7 @@ class ChatController extends Controller
         /** @var User $authUser */
         $authUser = $request->user();
 
-        $conversations = Conversation::with([
+        $conversationsQuery = Conversation::with([
             'userOne.profile',
             'userOne.primaryPhoto',
             'userTwo.profile',
@@ -38,7 +38,15 @@ class ChatController extends Controller
             ->where(function ($q) use ($authUser) {
                 $q->where('user_one_id', $authUser->id)
                   ->orWhere('user_two_id', $authUser->id);
-            })
+            });
+
+        if (!$authUser->isAdmin()) {
+            $conversationsQuery
+                ->whereHas('userOne', fn($q) => $q->excludeAdmins())
+                ->whereHas('userTwo', fn($q) => $q->excludeAdmins());
+        }
+
+        $conversations = $conversationsQuery
             ->orderByDesc('last_message_at')
             ->orderByDesc('id')
             ->paginate(min((int) ($request->input('per_page', 20)), 50));
@@ -262,7 +270,7 @@ class ChatController extends Controller
         }
 
         $targetUser = User::with(['profile', 'primaryPhoto'])->find($targetId);
-        if (!$targetUser || !$targetUser->isOperable()) {
+        if (!$targetUser || !$targetUser->isOperable() || $targetUser->isAdmin()) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Recipient profile is unavailable or inactive.',
@@ -691,7 +699,7 @@ class ChatController extends Controller
         }
 
         $targetUser = User::find($targetId);
-        if (!$targetUser || !$targetUser->isOperable()) {
+        if (!$targetUser || !$targetUser->isOperable() || $targetUser->isAdmin()) {
             return response()->json([
                 'status'  => false,
                 'message' => 'Recipient profile is unavailable or inactive.',

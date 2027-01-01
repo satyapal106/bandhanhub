@@ -52,18 +52,41 @@ class InterestController extends Controller
                 break;
         }
 
+        if (!$authUser->isAdmin()) {
+            $query->whereHas('sender', fn($q) => $q->excludeAdmins())
+                  ->whereHas('receiver', fn($q) => $q->excludeAdmins());
+        }
+
         $interests = $query->orderByDesc('created_at')->orderByDesc('id')->paginate(15);
 
-        $acceptedCount = Interest::where('status', 'accepted')
-            ->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id))
-            ->count();
+        $excludeAdminParticipants = function ($q) use ($authUser) {
+            if (!$authUser->isAdmin()) {
+                $q->whereHas('sender', fn($sq) => $sq->excludeAdmins())
+                  ->whereHas('receiver', fn($rq) => $rq->excludeAdmins());
+            }
+        };
+
+        $acceptedQuery = Interest::where('status', 'accepted')
+            ->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id));
+        $excludeAdminParticipants($acceptedQuery);
+        $acceptedCount = $acceptedQuery->count();
+
+        $receivedQuery = Interest::where('receiver_id', $authUser->id)->where('status', 'pending');
+        $excludeAdminParticipants($receivedQuery);
+
+        $sentQuery = Interest::where('sender_id', $authUser->id);
+        $excludeAdminParticipants($sentQuery);
+
+        $rejectedQuery = Interest::where('status', 'rejected')
+            ->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id));
+        $excludeAdminParticipants($rejectedQuery);
 
         $counts = [
-            'received' => Interest::where('receiver_id', $authUser->id)->where('status', 'pending')->count(),
-            'sent'     => Interest::where('sender_id', $authUser->id)->count(),
+            'received' => $receivedQuery->count(),
+            'sent'     => $sentQuery->count(),
             'accepted' => $acceptedCount,
             'contacts' => $acceptedCount,
-            'rejected' => Interest::where('status', 'rejected')->where(fn($q) => $q->where('sender_id', $authUser->id)->orWhere('receiver_id', $authUser->id))->count(),
+            'rejected' => $rejectedQuery->count(),
         ];
 
         $visibilityService = app(ProfileVisibilityService::class);
@@ -151,7 +174,7 @@ class InterestController extends Controller
         }
 
         $receiver = User::find($receiverId);
-        if (!$receiver || !$receiver->isOperable() || $receiver->is_profile_paused) {
+        if (!$receiver || !$receiver->isOperable() || $receiver->is_profile_paused || $receiver->isAdmin()) {
             return response()->json([
                 'status'  => false,
                 'message' => 'User profile is currently paused or not active.',

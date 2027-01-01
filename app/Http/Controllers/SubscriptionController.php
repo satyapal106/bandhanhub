@@ -105,7 +105,7 @@ class SubscriptionController extends Controller
         }
 
         $resolved = $planRecord->resolveBillingOption($request->input('billing_cycle'));
-        if (!$resolved) {
+        if (!$resolved || ($resolved['amount'] <= 0 && !$planRecord->isFreePlan())) {
             $redirectRoute = Auth::check() ? 'subscription.index' : 'membership';
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json(['status' => false, 'message' => 'Selected billing duration is invalid for this plan.'], 422);

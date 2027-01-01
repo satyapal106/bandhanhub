@@ -76,8 +76,8 @@ class InterestController extends Controller
             return back()->withErrors(['error' => 'You cannot send interest to yourself.']);
         }
 
-        // Guard: check receiver operability
-        if (!$receiver->isOperable()) {
+        // Guard: check receiver operability & exclude admins
+        if (!$receiver->isOperable() || $receiver->isAdmin()) {
             return back()->withErrors(['error' => 'This profile is currently inactive or not verified.']);
         }
 

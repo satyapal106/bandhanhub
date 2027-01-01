@@ -26,6 +26,10 @@ class ProfileController extends Controller
 
         $targetUserId = $profileUser->id;
 
+        if ($profileUser->isAdmin() && (!Auth::check() || (Auth::id() !== $targetUserId && !Auth::user()->isAdmin()))) {
+            abort(404);
+        }
+
         if (Auth::check()) {
             $authUser = Auth::user();
 
@@ -51,28 +55,29 @@ class ProfileController extends Controller
                     ->with('error', 'You cannot view this profile.');
             }
 
-            // Record visit
-            ProfileVisitor::updateOrCreate(
-                ['visitor_id' => $authUser->id, 'profile_owner_id' => $targetUserId],
-                ['visited_at' => now()]
-            );
-
-            // Notify profile owner
-            $authUser = Auth::user();
-            $alreadyNotified = \App\Models\UserNotification::where('user_id', $targetUserId)
-                ->where('from_user_id', Auth::id())
-                ->where('type', 'profile_viewed')
-                ->where('created_at', '>', now()->subHours(24))
-                ->exists();
-
-            if (!$alreadyNotified) {
-                \App\Models\UserNotification::send(
-                    $targetUserId, 'profile_viewed',
-                    'Profile Viewed',
-                    "{$authUser->name} viewed your profile.",
-                    Auth::id(),
-                    route('profile.show', $authUser->public_id)
+            // Record visit (only for non-admin viewers)
+            if (!$authUser->isAdmin()) {
+                ProfileVisitor::updateOrCreate(
+                    ['visitor_id' => $authUser->id, 'profile_owner_id' => $targetUserId],
+                    ['visited_at' => now()]
                 );
+
+                // Notify profile owner
+                $alreadyNotified = \App\Models\UserNotification::where('user_id', $targetUserId)
+                    ->where('from_user_id', Auth::id())
+                    ->where('type', 'profile_viewed')
+                    ->where('created_at', '>', now()->subHours(24))
+                    ->exists();
+
+                if (!$alreadyNotified) {
+                    \App\Models\UserNotification::send(
+                        $targetUserId, 'profile_viewed',
+                        'Profile Viewed',
+                        "{$authUser->name} viewed your profile.",
+                        Auth::id(),
+                        route('profile.show', $authUser->public_id)
+                    );
+                }
             }
         }
 

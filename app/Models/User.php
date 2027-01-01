@@ -250,7 +250,9 @@ class User extends Authenticatable
     // ─── Helpers ────────────────────────────────────────────────────────
     public function isAdmin(): bool
     {
-        return $this->hasRole('Admin') || $this->hasRole('Super Admin') || $this->role === 'admin';
+        return $this->hasRole('Admin')
+            || $this->hasRole('Super Admin')
+            || strtolower(trim((string) $this->role)) === 'admin';
     }
 
     public function isModerator(): bool
@@ -542,13 +544,26 @@ class User extends Authenticatable
     }
 
     // ─── Matrimonial Visibility Scopes ─────────────────────────────────
+    public function scopeExcludeAdmins($query)
+    {
+        return $query
+            ->where(function ($q) {
+                $q->whereNull('role')
+                  ->orWhereRaw("LOWER(TRIM(role)) != 'admin'");
+            })
+            ->whereDoesntHave('roles', function ($rq) {
+                $rq->whereIn(\Illuminate\Support\Facades\DB::raw('LOWER(name)'), ['admin', 'super admin']);
+            });
+    }
+
     public function scopeActiveAndApproved($query)
     {
         return $query->where('status', 'active')
                      ->where('is_active', true)
                      ->where('is_profile_paused', false)
                      ->where('is_fake', false)
-                     ->whereNull('deleted_at');
+                     ->whereNull('deleted_at')
+                     ->excludeAdmins();
     }
 
     public function scopeOppositeGenderOf($query, ?User $user)

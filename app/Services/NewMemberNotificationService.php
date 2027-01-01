@@ -26,7 +26,7 @@ class NewMemberNotificationService
     public function notifyOppositeGender(int $newUserId): int
     {
         $newUser = User::with('profile')->find($newUserId);
-        if (!$newUser || $newUser->role !== 'user' || !$newUser->is_active || $newUser->is_fake) {
+        if (!$newUser || $newUser->role !== 'user' || $newUser->isAdmin() || !$newUser->is_active || $newUser->is_fake) {
             return 0;
         }
         if (!in_array((string) $newUser->status, ['active', 'approved'], true)) {
@@ -63,6 +63,7 @@ class NewMemberNotificationService
         $query = User::query()
             ->where('id', '!=', $newUser->id)
             ->where('role', 'user')
+            ->excludeAdmins()
             ->where('is_active', true)
             ->where('is_fake', false)
             ->whereIn('status', ['active', 'approved'])

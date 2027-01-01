@@ -76,14 +76,29 @@ class SubscriptionService
                 ->where('status', 'pending')
                 ->delete();
 
-            $days = $lockedSub->duration_days ?? 30;
+            $days = (int) ($lockedSub->duration_days ?? 0);
+            if ($days <= 0) {
+                $plan = $lockedSub->subscriptionPlan
+                    ?? ($lockedSub->plan ? \App\Models\Plan::where('slug', $lockedSub->plan)->first() : null);
+                if ($plan && ($resolved = $plan->resolveBillingOption($lockedSub->billing_cycle))) {
+                    $days = (int) $resolved['duration_days'];
+                } elseif (preg_match('/^days_([1-9]\d*)$/', (string) $lockedSub->billing_cycle, $m)) {
+                    $days = (int) $m[1];
+                } else {
+                    $days = \App\Models\Plan::STANDARD_CYCLE_DAYS[$lockedSub->billing_cycle] ?? 30;
+                }
+            }
+
+            $startsAt = now();
+            $expiresAt = $startsAt->copy()->addDays($days);
 
             $subUpdateData = [
                 'status'             => 'active',
                 'payment_status'     => 'paid',
-                'starts_at'          => now(),
-                'expires_at'         => now()->addDays($days),
-                'next_billing_date'  => now()->addDays($days),
+                'duration_days'      => $days,
+                'starts_at'          => $startsAt,
+                'expires_at'         => $expiresAt,
+                'next_billing_date'  => $expiresAt,
                 'gateway_payment_id' => $paymentId,
                 'gateway_order_id'   => $orderId ?? $lockedSub->gateway_order_id,
             ];

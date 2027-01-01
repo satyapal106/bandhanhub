@@ -281,4 +281,56 @@ class DaysWisePlanTest extends TestCase
             'type'    => 'subscription',
         ]);
     }
+
+    public function test_seven_day_only_plan_cannot_resolve_to_monthly_30_days_and_activates_for_7_days_only(): void
+    {
+        $plan = Plan::create([
+            'name'         => '7 Days Trial Pass',
+            'slug'         => 'seven-days-pass',
+            'plan_family'  => 'seven-days-pass',
+            'days_pricing' => [
+                ['days' => 7, 'price' => 149, 'label' => '7 Days'],
+            ],
+            'is_active'    => true,
+            'is_visible'   => true,
+        ]);
+
+        // Unconfigured 'monthly' cycle must NOT resolve to 30 days on a 7-days-only plan
+        $this->assertNull($plan->resolveBillingOption('monthly'));
+        $this->assertSame('days_7', $plan->getDefaultBillingCycle());
+
+        // Checkout with unconfigured 'monthly' must fail with 422
+        $badCheckout = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/subscriptions/checkout', [
+            'plan'          => 'seven-days-pass',
+            'billing_cycle' => 'monthly',
+        ]);
+        $badCheckout->assertStatus(422);
+
+        // Checkout with 'days_7' creates duration_days = 7
+        $okCheckout = $this->actingAs($this->member, 'sanctum')->postJson('/api/v1/subscriptions/checkout', [
+            'plan'          => 'seven-days-pass',
+            'billing_cycle' => 'days_7',
+        ]);
+        $okCheckout->assertStatus(200)
+            ->assertJsonPath('data.billing_cycle', 'days_7')
+            ->assertJsonPath('data.duration_days', 7);
+
+        $sub = Subscription::where('user_id', $this->member->id)->latest('id')->first();
+        $this->assertSame(7, (int) $sub->duration_days);
+
+        // Simulate missing duration_days on pending row; activateFromPayment must still derive 7 days from billing_cycle
+        $sub->update(['duration_days' => null]);
+
+        $activated = app(SubscriptionService::class)->activateFromPayment(
+            $this->member,
+            $sub->fresh(),
+            'PAY_7D_ONLY_' . time(),
+            $sub->gateway_order_id
+        );
+
+        $this->assertSame('active', $activated->status);
+        $this->assertSame(7, (int) $activated->duration_days);
+        $this->assertSame(7, (int) $activated->starts_at->diffInDays($activated->expires_at));
+        $this->assertSame(7, $activated->daysRemaining());
+    }
 }

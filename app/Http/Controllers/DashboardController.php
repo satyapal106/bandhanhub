@@ -42,6 +42,7 @@ class DashboardController extends Controller
 
         // Recent visitors
         $recentVisitors = ProfileVisitor::where('profile_owner_id', $user->id)
+            ->whereHas('visitor', fn($q) => $q->excludeAdmins())
             ->with(['visitor.profile', 'visitor.primaryPhoto'])
             ->latest('visited_at')
             ->take(6)
